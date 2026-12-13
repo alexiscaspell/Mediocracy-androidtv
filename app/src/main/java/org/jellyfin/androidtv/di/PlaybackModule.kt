@@ -94,6 +94,9 @@ fun Scope.createPlaybackManager() = playbackManager(androidContext()) {
 
 	val deviceProfileBuilder = { createDeviceProfile(androidContext(), userPreferences, get()) }
 	install(jellyfinPlugin(get(), deviceProfileBuilder, setOf(MediaSegmentType.INTRO), ProcessLifecycleOwner.get().lifecycle))
+	install(org.jellyfin.playback.core.plugin.playbackPlugin {
+		provide(org.jellyfin.androidtv.integration.mediocracy.SubtitleOffsetPlayerService(get()))
+	})
 
 	// Options
 	val userSettingPreferences = get<UserSettingPreferences>()

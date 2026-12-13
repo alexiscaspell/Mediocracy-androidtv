@@ -194,7 +194,7 @@ class UserPreferences(context: Context) : SharedPreferenceStore(
 		/**
 		 * Use playback rewrite module for video
 		 */
-		var playbackRewriteVideoEnabled = booleanPreference("playback_new", false)
+		var playbackRewriteVideoEnabled = booleanPreference("playback_new", true)
 
 		/**
 		 * Use new experimental composed based UI rewrite

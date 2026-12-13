@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.integration.mediocracy.SubtitleOffsetController
 import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.LocalTextStyle
 import org.jellyfin.androidtv.ui.base.Text
@@ -70,6 +71,7 @@ fun VideoPlayerControls(
 			Spacer(Modifier.weight(1f))
 
 			PlaybackInfoButton(onClick = onPlaybackInfoClick)
+			SubtitleOffsetButton()
 
 			MoreOptionsButton {
 				PreviousEntryButton(playbackManager)
@@ -281,4 +283,67 @@ fun PlaybackInfoButton(
 		imageVector = ImageVector.vectorResource(R.drawable.ic_info),
 		contentDescription = stringResource(R.string.playback_info),
 	)
+}
+
+@Composable
+private fun SubtitleOffsetButton(
+	controller: SubtitleOffsetController = koinInject(),
+) = Box {
+	var expanded by remember { mutableStateOf(false) }
+	val seconds by controller.seconds.collectAsState()
+	IconButton(
+		onClick = { expanded = true },
+	) {
+		Icon(
+			imageVector = ImageVector.vectorResource(R.drawable.ic_subtitles),
+			contentDescription = stringResource(R.string.lbl_subtitle_offset),
+		)
+	}
+	Popover(
+		expanded = expanded,
+		onDismissRequest = { expanded = false },
+		alignment = Alignment.TopCenter,
+		offset = DpOffset(0.dp, (-5).dp)
+	) {
+		Row(
+			horizontalArrangement = Arrangement.spacedBy(8.dp),
+			verticalAlignment = Alignment.CenterVertically,
+			modifier = Modifier.padding(8.dp)
+		) {
+			IconButton(onClick = { controller.nudge(-0.5) }) {
+				Icon(
+					imageVector = ImageVector.vectorResource(R.drawable.ic_rewind),
+					contentDescription = stringResource(R.string.lbl_subtitle_offset_minus),
+				)
+			}
+			IconButton(onClick = { controller.nudge(-0.1) }) {
+				Icon(
+					imageVector = ImageVector.vectorResource(R.drawable.ic_decrease),
+					contentDescription = stringResource(R.string.lbl_subtitle_offset_minus),
+				)
+			}
+			Text(
+				text = "%+.1fs".format(seconds),
+				style = LocalTextStyle.current.copy(color = Color.White),
+			)
+			IconButton(onClick = { controller.nudge(0.1) }) {
+				Icon(
+					imageVector = ImageVector.vectorResource(R.drawable.ic_increase),
+					contentDescription = stringResource(R.string.lbl_subtitle_offset_plus),
+				)
+			}
+			IconButton(onClick = { controller.nudge(0.5) }) {
+				Icon(
+					imageVector = ImageVector.vectorResource(R.drawable.ic_fast_forward),
+					contentDescription = stringResource(R.string.lbl_subtitle_offset_plus),
+				)
+			}
+			IconButton(onClick = { controller.setSeconds(0.0) }) {
+				Icon(
+					imageVector = ImageVector.vectorResource(R.drawable.ic_loop),
+					contentDescription = stringResource(R.string.lbl_subtitle_offset_reset),
+				)
+			}
+		}
+	}
 }

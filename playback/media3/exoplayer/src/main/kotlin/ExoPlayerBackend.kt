@@ -2,6 +2,8 @@ package org.jellyfin.playback.media3.exoplayer
 
 import android.app.ActivityManager
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.core.content.getSystemService
@@ -63,6 +65,10 @@ class ExoPlayerBackend(
 
 	private var currentStream: PlayableMediaStream? = null
 	private var subtitleView: SubtitleView? = null
+	private var subtitleOffset: Duration = Duration.ZERO
+	private var lastCues: List<androidx.media3.common.text.Cue> = emptyList()
+	private val subtitleHandler = Handler(Looper.getMainLooper())
+	private var pendingSubtitleApply: Runnable? = null
 	private val audioPipeline = ExoPlayerAudioPipeline()
 	private val audioAttributeState = AudioAttributeState()
 	private val timedEventState = TimedEventState()
@@ -169,7 +175,8 @@ class ExoPlayerBackend(
 		}
 
 		override fun onCues(cueGroup: CueGroup) {
-			subtitleView?.setCues(cueGroup.cues)
+			lastCues = cueGroup.cues
+			applySubtitleCues()
 		}
 
 		override fun onPlaybackStateChanged(playbackState: Int) {
@@ -337,6 +344,28 @@ class ExoPlayerBackend(
 
 	override fun setTimedEvents(timedEvents: List<TimedEvent>) {
 		timedEventState.setTimedEvents(exoPlayer, timedEvents)
+	}
+
+	override fun setSubtitleOffset(offset: Duration) {
+		subtitleOffset = offset
+		applySubtitleCues()
+	}
+
+	private fun applySubtitleCues() {
+		pendingSubtitleApply?.let { subtitleHandler.removeCallbacks(it) }
+		pendingSubtitleApply = null
+		val view = subtitleView ?: return
+		val delayMs = subtitleOffset.inWholeMilliseconds
+		if (delayMs <= 0L) {
+			// Negative offsets cannot pull future cues from ExoPlayer's current CueGroup.
+			view.setCues(lastCues)
+			return
+		}
+		view.setCues(emptyList())
+		val cues = lastCues
+		val task = Runnable { view.setCues(cues) }
+		pendingSubtitleApply = task
+		subtitleHandler.postDelayed(task, delayMs)
 	}
 
 	private fun reportPlayState(state: PlayState) {

@@ -41,5 +41,8 @@ interface PlayerBackend {
 	fun setSpeed(speed: Float)
 
 	fun setTimedEvents(timedEvents: List<TimedEvent>)
+
+	/** Shift subtitle timing. Positive delays cues (they appear later). */
+	fun setSubtitleOffset(offset: Duration) {}
 }
 
