@@ -799,6 +799,13 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
             });
             mDetailsOverviewRow.addAction(playButton);
 
+            TextUnderButton offsetBtn = TextUnderButton.create(requireContext(), R.drawable.ic_subtitles, buttonSize, 2, getString(R.string.lbl_subtitles), v ->
+                    FullDetailsFragmentHelperKt.showSubtitleOffsetMenu(FullDetailsFragment.this, v));
+            mDetailsOverviewRow.addAction(offsetBtn);
+            TextUnderButton dlBtn = TextUnderButton.create(requireContext(), R.drawable.ic_download, buttonSize, 2, getString(R.string.lbl_download), v ->
+                    FullDetailsFragmentHelperKt.openMediocracyDownload(FullDetailsFragment.this));
+            mDetailsOverviewRow.addAction(dlBtn);
+
             if (isSeries && !isStarted) {
                 FullDetailsFragmentHelperKt.getNextUpEpisode(this, nextUpEpisode -> {
                     handleResumeButtonAndFocus(nextUpEpisode);

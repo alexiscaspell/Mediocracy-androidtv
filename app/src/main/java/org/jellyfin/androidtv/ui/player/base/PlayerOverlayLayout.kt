@@ -85,7 +85,7 @@ fun PlayerOverlayLayout(
 					.background(
 						brush = Brush.verticalGradient(
 							colors = listOf(
-								Color.Black.copy(alpha = 0.8f),
+								Color.Black.copy(alpha = 0.85f),
 								Color.Transparent,
 							)
 						)
@@ -122,7 +122,8 @@ fun PlayerOverlayLayout(
 						brush = Brush.verticalGradient(
 							colors = listOf(
 								Color.Transparent,
-								Color.Black.copy(alpha = 0.8f),
+								Color.Black.copy(alpha = 0.65f),
+								Color.Black.copy(alpha = 0.95f),
 							)
 						)
 					)
@@ -160,7 +161,7 @@ data class PlayerOverlayVisibilityState(
 
 @Composable
 fun rememberPlayerOverlayVisibility(
-	timeout: Duration = 5.seconds,
+	timeout: Duration = 3.seconds,
 ): PlayerOverlayVisibilityState {
 	val scope = rememberCoroutineScope()
 	var timerVisible by remember { mutableStateOf(false) }

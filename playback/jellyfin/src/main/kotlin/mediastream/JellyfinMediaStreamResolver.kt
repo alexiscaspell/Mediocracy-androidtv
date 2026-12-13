@@ -15,6 +15,7 @@ import org.jellyfin.sdk.model.api.DeviceProfile
 import org.jellyfin.sdk.model.api.MediaProtocol
 import org.jellyfin.sdk.model.api.MediaType
 import org.jellyfin.sdk.model.api.PlaybackInfoDto
+import timber.log.Timber
 
 class JellyfinMediaStreamResolver(
 	private val api: ApiClient,
@@ -101,15 +102,20 @@ class JellyfinMediaStreamResolver(
 			error("Failed to get media info for item ${item.id} source ${mediaSourceId}: ${response.errorCode}")
 		}
 
-		val mediaSource = response.mediaSources
-			// Filter out invalid streams (like strm files)
-			.filter { it.protocol == MediaProtocol.FILE && !it.isRemote }
-			// Select first media source
-			.firstOrNull { mediaSourceId == null || it.id == mediaSourceId }
+		val candidates = response.mediaSources.filter { mediaSourceId == null || it.id == mediaSourceId }
+		val mediaSource = candidates.firstOrNull { it.protocol == MediaProtocol.FILE && !it.isRemote }
+			?: candidates.firstOrNull()
 
 		requireNotNull(mediaSource) {
 			"Failed to get media info for item ${item.id} source ${mediaSourceId}: media source missing in response"
 		}
+		Timber.d(
+			"Playback source item=%s protocol=%s remote=%s path=%s",
+			item.id,
+			mediaSource.protocol,
+			mediaSource.isRemote,
+			mediaSource.path,
+		)
 
 		return MediaInfo(
 			playSessionId = response.playSessionId.orEmpty(),

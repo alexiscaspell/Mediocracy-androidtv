@@ -157,6 +157,22 @@ private fun MainToolbar(
 		end = {
 			ToolbarButtons {
 				IconButton(
+					onClick = { navigationRepository.navigate(Destinations.mediocracyDownload()) },
+				) {
+					Icon(
+						imageVector = ImageVector.vectorResource(R.drawable.ic_download),
+						contentDescription = stringResource(R.string.lbl_download),
+					)
+				}
+				IconButton(
+					onClick = { navigationRepository.navigate(Destinations.mediocracyUpload) },
+				) {
+					Icon(
+						imageVector = ImageVector.vectorResource(R.drawable.ic_upload),
+						contentDescription = stringResource(R.string.lbl_upload),
+					)
+				}
+				IconButton(
 					onClick = { settingsViewModel.show() },
 				) {
 					Icon(

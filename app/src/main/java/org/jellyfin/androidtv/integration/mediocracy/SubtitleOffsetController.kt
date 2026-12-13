@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.MediaStream
+import org.jellyfin.sdk.model.api.MediaStreamType
 import java.util.UUID
 import kotlin.math.round
 
@@ -19,24 +21,39 @@ class SubtitleOffsetController(
 	private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 	private val _seconds = MutableStateFlow(0.0)
 	val seconds: StateFlow<Double> = _seconds.asStateFlow()
+	private val _streams = MutableStateFlow<List<MediaStream>>(emptyList())
+	val streams: StateFlow<List<MediaStream>> = _streams.asStateFlow()
+	private val _selectedIndex = MutableStateFlow(-1)
+	val selectedIndex: StateFlow<Int> = _selectedIndex.asStateFlow()
 
 	private var itemId: UUID? = null
 	private var streamKey: String? = null
 	private var label: String = ""
+	private var saved = emptyMap<String, Double>()
 	private var saveJob: Job? = null
+	var currentItem: BaseItemDto? = null
+		private set
 
 	fun bindItem(item: BaseItemDto?) {
+		currentItem = item
 		itemId = item?.id
-		val stream = pickSubtitleStream(item?.mediaStreams)
+		val subs = item?.mediaStreams.orEmpty().filter { it.type == MediaStreamType.SUBTITLE }
+		_streams.value = subs
+		val stream = pickSubtitleStream(subs) ?: pickSubtitleStream(item?.mediaStreams)
+		selectStream(stream)
+		_seconds.value = 0.0
+		if (itemId == null) return
+		scope.launch {
+			saved = api.listOffsets(itemId.toString()).associate { it.streamKey to it.offsetSeconds }
+			_seconds.value = streamKey?.let { saved[it] } ?: 0.0
+		}
+	}
+
+	fun selectStream(stream: MediaStream?) {
+		_selectedIndex.value = stream?.index ?: -1
 		streamKey = stream?.let(::mediaStreamKey)
 		label = stream?.subtitleLabel().orEmpty()
-		_seconds.value = 0.0
-		if (itemId == null || streamKey == null) return
-		scope.launch {
-			val list = api.listOffsets(itemId.toString())
-			val match = list.firstOrNull { it.streamKey == streamKey }
-			_seconds.value = match?.offsetSeconds ?: 0.0
-		}
+		_seconds.value = streamKey?.let { saved[it] } ?: 0.0
 	}
 
 	fun setSeconds(value: Double, persist: Boolean = true) {
@@ -47,6 +64,22 @@ class SubtitleOffsetController(
 
 	fun nudge(delta: Double) {
 		setSeconds(_seconds.value + delta, persist = true)
+	}
+
+	fun clearOffset() {
+		val id = itemId ?: return
+		val key = streamKey ?: return
+		_seconds.value = 0.0
+		scope.launch { api.deleteOffset(id.toString(), key) }
+	}
+
+	fun deleteExternalSubtitle(userId: String, onDone: (Boolean) -> Unit) {
+		val item = currentItem ?: return onDone(false)
+		val idx = _selectedIndex.value
+		if (idx < 0) return onDone(false)
+		scope.launch {
+			onDone(api.subtitleDelete(item.id.toString(), userId, idx))
+		}
 	}
 
 	private fun scheduleSave() {

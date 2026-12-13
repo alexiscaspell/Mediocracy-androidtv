@@ -12,6 +12,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
@@ -348,10 +349,15 @@ class ExoPlayerBackend(
 
 	override fun setSubtitleOffset(offset: Duration) {
 		subtitleOffset = offset
-		applySubtitleCues()
+		if (Looper.myLooper() == Looper.getMainLooper()) applySubtitleCues()
+		else subtitleHandler.post { applySubtitleCues() }
 	}
 
 	private fun applySubtitleCues() {
+		if (Looper.myLooper() != Looper.getMainLooper()) {
+			subtitleHandler.post { applySubtitleCues() }
+			return
+		}
 		pendingSubtitleApply?.let { subtitleHandler.removeCallbacks(it) }
 		pendingSubtitleApply = null
 		val view = subtitleView ?: return
@@ -373,5 +379,65 @@ class ExoPlayerBackend(
 		val stream = entry?.mediaStream
 		val position = stream?.let { exoPlayer.currentPosition.milliseconds }
 		listener?.onPlayStateChange(state, stream, position)
+	}
+
+	override fun setSubtitleEnabled(enabled: Boolean) {
+		exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+			.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !enabled)
+			.apply { if (!enabled) clearOverridesOfType(C.TRACK_TYPE_TEXT) }
+			.build()
+	}
+
+	override fun selectSubtitleTrack(language: String?, label: String?, enabled: Boolean) {
+		if (!enabled) {
+			setSubtitleEnabled(false)
+			return
+		}
+		if (!selectTrackOfType(C.TRACK_TYPE_TEXT, language, label)) {
+			exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+				.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+				.apply {
+					if (!language.isNullOrBlank()) setPreferredTextLanguage(language)
+				}
+				.build()
+		}
+	}
+
+	override fun selectAudioTrack(language: String?, label: String?) {
+		if (!selectTrackOfType(C.TRACK_TYPE_AUDIO, language, label)) {
+			if (!language.isNullOrBlank()) {
+				exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+					.setPreferredAudioLanguage(language)
+					.build()
+			}
+		}
+	}
+
+	private fun selectTrackOfType(trackType: Int, language: String?, label: String?): Boolean {
+		val groups = exoPlayer.currentTracks.groups
+		for (group in groups) {
+			if (group.type != trackType || !group.isSupported) continue
+			for (i in 0 until group.length) {
+				if (!group.isTrackSupported(i)) continue
+				val format = group.getTrackFormat(i)
+				val lang = format.language.orEmpty()
+				val fmtLabel = format.label.orEmpty()
+				val langMatch = !language.isNullOrBlank() && lang.equals(language, ignoreCase = true)
+				val labelMatch = !label.isNullOrBlank() && (
+					fmtLabel.contains(label, ignoreCase = true) ||
+						lang.equals(label, ignoreCase = true) ||
+						(!language.isNullOrBlank() && fmtLabel.contains(language, ignoreCase = true))
+					)
+				val fallback = language.isNullOrBlank() && label.isNullOrBlank() && i == 0
+				if (langMatch || labelMatch || fallback) {
+					exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+						.setTrackTypeDisabled(trackType, false)
+						.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
+						.build()
+					return true
+				}
+			}
+		}
+		return false
 	}
 }

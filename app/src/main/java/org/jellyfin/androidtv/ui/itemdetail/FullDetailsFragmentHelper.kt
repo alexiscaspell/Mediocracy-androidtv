@@ -1,7 +1,11 @@
 package org.jellyfin.androidtv.ui.itemdetail
 
 import android.content.ActivityNotFoundException
+import android.view.Gravity
 import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
@@ -19,17 +23,23 @@ import org.jellyfin.androidtv.util.apiclient.getSeriesOverview
 import org.jellyfin.androidtv.util.popupMenu
 import org.jellyfin.androidtv.util.sdk.TrailerUtils.getExternalTrailerIntent
 import org.jellyfin.androidtv.util.sdk.compat.canResume
+import org.jellyfin.androidtv.integration.mediocracy.subtitleLabel
 import org.jellyfin.androidtv.util.sdk.compat.copyWithUserData
 import org.jellyfin.androidtv.util.showIfNotEmpty
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.exception.ApiClientException
+import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.liveTvApi
+import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.MediaStream
+import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.MediaType
+import org.jellyfin.sdk.model.api.PlaybackInfoDto
 import org.jellyfin.sdk.model.api.SeriesTimerInfoDto
 import org.jellyfin.sdk.model.extensions.ticks
 import org.jellyfin.sdk.model.serializer.toUUID
@@ -193,7 +203,15 @@ fun FullDetailsFragment.getItem(id: UUID, callback: (item: BaseItemDto?) -> Unit
 	lifecycleScope.launch {
 		val response = try {
 			withContext(Dispatchers.IO) {
-				api.userLibraryApi.getItem(id).content
+				// Prefer Items?ids=&Fields=… so MediaStreams/MediaSources are present
+				// (userLibraryApi.getItem omits those optional fields, which made the
+				// Subtitles button report "no subs" even when the web client showed them).
+				api.itemsApi.getItems(
+					ids = listOf(id),
+					fields = ItemRepository.itemFields,
+					limit = 1,
+				).content.items.firstOrNull()
+					?: api.userLibraryApi.getItem(itemId = id).content
 			}
 		} catch (err: ApiClientException) {
 			Timber.w(err, "Failed to get item $id")
@@ -395,4 +413,166 @@ fun FullDetailsFragment.getLiveTvChannel(
 			callback(channel)
 		}
 	}
+}
+
+fun FullDetailsFragment.openMediocracyDownload() {
+	val navigationRepository by inject<NavigationRepository>()
+	val name = mBaseItem?.seriesName ?: mBaseItem?.name
+	navigationRepository.navigate(Destinations.mediocracyDownload(name))
+}
+
+private fun BaseItemDto.subtitleStreams(): List<MediaStream> {
+	val fromItem = mediaStreams.orEmpty().filter { it.type == MediaStreamType.SUBTITLE }
+	if (fromItem.isNotEmpty()) return fromItem
+	return mediaSources.orEmpty()
+		.flatMap { it.mediaStreams.orEmpty() }
+		.filter { it.type == MediaStreamType.SUBTITLE }
+		.distinctBy { it.index }
+}
+
+fun FullDetailsFragment.showSubtitleOffsetMenu(view: View) {
+	val controller by inject<org.jellyfin.androidtv.integration.mediocracy.SubtitleOffsetController>()
+	val userRepository by inject<org.jellyfin.androidtv.auth.repository.UserRepository>()
+	val api by inject<ApiClient>()
+	val item = mBaseItem ?: return
+	val existing = item.subtitleStreams()
+	if (existing.isNotEmpty()) {
+		controller.bindItem(item)
+		showSubtitleStreamPicker(view, controller, userRepository, existing)
+		return
+	}
+	// Remote .strm titles often have empty Item.MediaStreams; PlaybackInfo probes the
+	// real file and returns embedded/external tracks (same source the web player uses).
+	Toast.makeText(requireContext(), R.string.loading, Toast.LENGTH_SHORT).show()
+	lifecycleScope.launch {
+		val streams = withContext(Dispatchers.IO) {
+			runCatching {
+				val refreshed = api.itemsApi.getItems(
+					ids = listOf(item.id),
+					fields = ItemRepository.itemFields,
+					limit = 1,
+				).content.items.firstOrNull()
+				val fromItem = refreshed?.subtitleStreams().orEmpty()
+				if (fromItem.isNotEmpty()) {
+					withContext(Dispatchers.Main) {
+						mBaseItem = refreshed
+						controller.bindItem(refreshed)
+					}
+					return@runCatching fromItem
+				}
+				val playback = api.mediaInfoApi.getPostedPlaybackInfo(
+					itemId = item.id,
+					data = PlaybackInfoDto(
+						enableDirectPlay = true,
+						enableDirectStream = true,
+						enableTranscoding = true,
+						allowVideoStreamCopy = true,
+						allowAudioStreamCopy = true,
+					),
+				).content
+				playback.mediaSources
+					.flatMap { it.mediaStreams.orEmpty() }
+					.filter { it.type == MediaStreamType.SUBTITLE }
+					.distinctBy { it.index }
+			}.onFailure { Timber.w(it, "Failed to resolve subtitle streams for %s", item.id) }
+				.getOrDefault(emptyList())
+		}
+		controller.bindItem(mBaseItem ?: item)
+		if (streams.isEmpty()) {
+			Toast.makeText(requireContext(), R.string.msg_no_subtitles, Toast.LENGTH_SHORT).show()
+			return@launch
+		}
+		showSubtitleStreamPicker(view, controller, userRepository, streams)
+	}
+}
+
+private fun FullDetailsFragment.showSubtitleStreamPicker(
+	view: View,
+	controller: org.jellyfin.androidtv.integration.mediocracy.SubtitleOffsetController,
+	userRepository: org.jellyfin.androidtv.auth.repository.UserRepository,
+	streams: List<MediaStream>,
+) {
+	popupMenu(requireContext(), view) {
+		streams.forEach { stream ->
+			val label = stream.subtitleLabel()
+			item(label) {
+				controller.selectStream(stream)
+				showSubtitleOffsetActions(controller, userRepository, stream)
+			}
+		}
+	}.show()
+}
+
+private fun FullDetailsFragment.showSubtitleOffsetActions(
+	controller: org.jellyfin.androidtv.integration.mediocracy.SubtitleOffsetController,
+	userRepository: org.jellyfin.androidtv.auth.repository.UserRepository,
+	stream: org.jellyfin.sdk.model.api.MediaStream,
+) {
+	controller.selectStream(stream)
+	val ctx = requireContext()
+	val pad = (16 * resources.displayMetrics.density).toInt()
+	val gap = (8 * resources.displayMetrics.density).toInt()
+
+	val valueView = TextView(ctx).apply {
+		textSize = 28f
+		gravity = Gravity.CENTER
+		setPadding(pad, pad, pad, pad)
+	}
+	fun refreshValue() {
+		valueView.text = "%+.1fs".format(controller.seconds.value)
+	}
+	refreshValue()
+
+	fun nudgeButton(label: String, delta: Double) = Button(ctx).apply {
+		text = label
+		setOnClickListener {
+			controller.nudge(delta)
+			refreshValue()
+		}
+	}
+
+	val nudges = LinearLayout(ctx).apply {
+		orientation = LinearLayout.HORIZONTAL
+		gravity = Gravity.CENTER
+		addView(nudgeButton("−0.5", -0.5))
+		addView(nudgeButton("−0.1", -0.1))
+		addView(nudgeButton("+0.1", 0.1))
+		addView(nudgeButton("+0.5", 0.5))
+	}
+
+	val reset = Button(ctx).apply {
+		text = getString(R.string.lbl_subtitle_offset_reset)
+		setOnClickListener {
+			controller.clearOffset()
+			refreshValue()
+		}
+	}
+	val delete = Button(ctx).apply {
+		text = getString(R.string.lbl_delete_subtitle)
+		setOnClickListener {
+			val uid = userRepository.currentUser.value?.id?.toString().orEmpty()
+			controller.deleteExternalSubtitle(uid) { ok ->
+				Toast.makeText(
+					ctx,
+					if (ok) R.string.msg_subtitle_deleted else R.string.msg_subtitle_delete_failed,
+					Toast.LENGTH_LONG
+				).show()
+			}
+		}
+	}
+
+	val root = LinearLayout(ctx).apply {
+		orientation = LinearLayout.VERTICAL
+		setPadding(pad, gap, pad, gap)
+		addView(valueView)
+		addView(nudges)
+		addView(reset)
+		addView(delete)
+	}
+
+	android.app.AlertDialog.Builder(ctx)
+		.setTitle(stream.subtitleLabel())
+		.setView(root)
+		.setPositiveButton(android.R.string.ok, null)
+		.show()
 }

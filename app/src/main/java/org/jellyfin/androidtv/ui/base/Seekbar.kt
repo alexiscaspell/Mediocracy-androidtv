@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -16,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -25,6 +27,7 @@ import androidx.compose.ui.input.key.type
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.min
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.times
@@ -105,7 +108,18 @@ fun Seekbar(
 	var progressOverride by remember { mutableStateOf<Float?>(null) }
 	val visibleProgress = progressOverride ?: progress
 	val knobAlpha by animateFloatAsState(if (focused) 1f else 0f)
+	val barScale by animateFloatAsState(if (focused) 1.8f else 1f)
 	var scrubCancelJob by remember { mutableStateOf<Job?>(null) }
+	// Hold acceleration: each repeated KeyDown while scrubbing increases step size.
+	var holdSteps by remember { mutableIntStateOf(0) }
+	var lastDir by remember { mutableIntStateOf(0) }
+
+	fun stepAmount(forward: Boolean): Float {
+		val base = if (forward) seekForwardAmount else seekRewindAmount
+		// 1x → ~8x over a sustained hold; caps so a full scrub still takes several presses.
+		val factor = (1f + holdSteps / 2f).coerceAtMost(8f)
+		return (base * factor).coerceAtMost(0.08f)
+	}
 
 	Box(
 		modifier = modifier
@@ -117,41 +131,60 @@ fun Seekbar(
 				val isScrubbing = isForward || isRewind
 				val isKeyUp = it.type == KeyEventType.KeyUp
 				val isKeyDown = it.type == KeyEventType.KeyDown
-
-				val newProgress = when {
-					isKeyDown && isForward -> (visibleProgress + seekForwardAmount).coerceAtMost(1f)
-					isKeyDown && isRewind -> (visibleProgress - seekRewindAmount).coerceAtLeast(0f)
-					else -> visibleProgress
+				val dir = when {
+					isForward -> 1
+					isRewind -> -1
+					else -> 0
 				}
 
-				if (isScrubbing && isKeyDown && onScrubbing != null) {
+				if (isScrubbing && isKeyDown) {
+					if (dir != lastDir) {
+						holdSteps = 0
+						lastDir = dir
+					} else {
+						holdSteps += 1
+					}
 					scrubCancelJob?.cancel()
-					onScrubbing(true)
+					onScrubbing?.invoke(true)
+
+					val delta = stepAmount(isForward)
+					val newProgress = if (isForward) {
+						(visibleProgress + delta).coerceAtMost(1f)
+					} else {
+						(visibleProgress - delta).coerceAtLeast(0f)
+					}
+					if (visibleProgress != newProgress) {
+						progressOverride = newProgress
+						onSeek?.invoke(newProgress)
+					}
+					return@onKeyEvent true
 				}
 
-				if (visibleProgress != newProgress) {
-					progressOverride = newProgress
-					if (onSeek != null) onSeek(newProgress)
-				}
-
-				if (isScrubbing && isKeyUp && onScrubbing != null) {
+				if (isScrubbing && isKeyUp) {
+					holdSteps = 0
+					lastDir = 0
 					scrubCancelJob?.cancel()
 					scrubCancelJob = coroutineScope.launch {
-						delay(300.milliseconds)
-						onScrubbing(false)
+						delay(350.milliseconds)
+						onScrubbing?.invoke(false)
 						progressOverride = null
 					}
+					return@onKeyEvent true
 				}
 
-				return@onKeyEvent isScrubbing
+				false
 			}
 			.focusable(interactionSource = interactionSource, enabled = enabled)
 			.drawWithContent {
-				val barCornerRadius = CornerRadius(size.minDimension, size.minDimension)
+				val barHeight = size.height * (0.45f * barScale).coerceAtMost(1f)
+				val top = (size.height - barHeight) / 2f
+				val barCornerRadius = CornerRadius(barHeight, barHeight)
 
 				// Background bar
 				drawRoundRect(
 					color = colors.backgroundColor,
+					topLeft = Offset(0f, top),
+					size = size.copy(height = barHeight),
 					cornerRadius = barCornerRadius,
 				)
 
@@ -159,8 +192,10 @@ fun Seekbar(
 				if (buffer > 0f) {
 					drawRoundRect(
 						color = colors.bufferColor,
+						topLeft = Offset(0f, top),
 						size = size.copy(
 							width = buffer * size.width,
+							height = barHeight,
 						),
 						cornerRadius = barCornerRadius,
 					)
@@ -170,21 +205,24 @@ fun Seekbar(
 				if (visibleProgress > 0f) {
 					drawRoundRect(
 						color = colors.progressColor,
+						topLeft = Offset(0f, top),
 						size = size.copy(
 							width = visibleProgress * size.width,
+							height = barHeight,
 						),
 						cornerRadius = barCornerRadius,
 					)
 				}
 
-				// Progress knob
+				// Progress knob — larger when focused for TV readability
+				val knobRadius = min(size.height * 0.55f, 18f) * if (focused) 1.25f else 1f
 				drawCircle(
 					color = colors.knobColor,
-					alpha = knobAlpha,
+					alpha = if (focused) 1f else knobAlpha,
 					center = center.copy(
-						x = visibleProgress * size.width,
+						x = (visibleProgress * size.width).coerceIn(knobRadius, size.width - knobRadius),
 					),
-					radius = size.minDimension * 2,
+					radius = knobRadius,
 				)
 			}
 	)

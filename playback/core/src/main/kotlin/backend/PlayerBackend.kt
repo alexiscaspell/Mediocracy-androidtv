@@ -44,5 +44,17 @@ interface PlayerBackend {
 
 	/** Shift subtitle timing. Positive delays cues (they appear later). */
 	fun setSubtitleOffset(offset: Duration) {}
+
+	/** Enable or disable text (subtitle) tracks. */
+	fun setSubtitleEnabled(enabled: Boolean) {}
+
+	/**
+	 * Prefer a subtitle track by ISO language and/or display label.
+	 * Pass [enabled]=false to turn subtitles off.
+	 */
+	fun selectSubtitleTrack(language: String?, label: String?, enabled: Boolean) {}
+
+	/** Prefer an audio track by ISO language and/or display label. */
+	fun selectAudioTrack(language: String?, label: String?) {}
 }
 
