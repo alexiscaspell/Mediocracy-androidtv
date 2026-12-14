@@ -383,6 +383,8 @@
     <string name="lbl_subtitle_offset_minus">Decrease subtitle offset</string>
     <string name="lbl_subtitle_offset_plus">Increase subtitle offset</string>
     <string name="lbl_subtitle_offset_reset">Reset subtitle offset</string>
+    <string name="lbl_subtitle_offset_hint">Type seconds (−999…999), e.g. -15.6</string>
+    <string name="msg_subtitle_offset_invalid">Invalid offset — use a number like -15.6</string>
     <string name="lbl_download">Download</string>
     <string name="lbl_upload">Upload</string>
     <string name="lbl_translate">Translate</string>

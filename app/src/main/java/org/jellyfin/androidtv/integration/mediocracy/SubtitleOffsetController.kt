@@ -15,6 +15,32 @@ import org.jellyfin.sdk.model.api.MediaStreamType
 import java.util.UUID
 import kotlin.math.round
 
+/** Soft cap matching deploy/web/mediocracy-subtitle-offset.js (±999s / 3 digits). */
+const val SUBTITLE_OFFSET_LIMIT_SECONDS = 999.0
+
+fun clampSubtitleOffsetSeconds(value: Double): Double {
+	val rounded = round(value * 10.0) / 10.0
+	return rounded.coerceIn(-SUBTITLE_OFFSET_LIMIT_SECONDS, SUBTITLE_OFFSET_LIMIT_SECONDS)
+}
+
+/** Accept " -15.6 ", "-15,6", "+3" (locale decimal comma or period). */
+fun parseSubtitleOffsetSeconds(raw: String?): Double? {
+	if (raw.isNullOrBlank()) return null
+	var s = raw.trim().replace(Regex("\\s+"), "")
+	val lastComma = s.lastIndexOf(',')
+	val lastDot = s.lastIndexOf('.')
+	s = when {
+		lastComma >= 0 && lastDot >= 0 && lastComma > lastDot ->
+			s.replace(".", "").replace(',', '.')
+		lastComma >= 0 && lastDot >= 0 ->
+			s.replace(",", "")
+		lastComma >= 0 ->
+			s.replace(',', '.')
+		else -> s
+	}
+	return s.toDoubleOrNull()?.let(::clampSubtitleOffsetSeconds)
+}
+
 class SubtitleOffsetController(
 	private val api: MediocracyApi,
 ) {
@@ -45,7 +71,7 @@ class SubtitleOffsetController(
 		if (itemId == null) return
 		scope.launch {
 			saved = api.listOffsets(itemId.toString()).associate { it.streamKey to it.offsetSeconds }
-			_seconds.value = streamKey?.let { saved[it] } ?: 0.0
+			_seconds.value = streamKey?.let { saved[it] }?.let(::clampSubtitleOffsetSeconds) ?: 0.0
 		}
 	}
 
@@ -53,12 +79,11 @@ class SubtitleOffsetController(
 		_selectedIndex.value = stream?.index ?: -1
 		streamKey = stream?.let(::mediaStreamKey)
 		label = stream?.subtitleLabel().orEmpty()
-		_seconds.value = streamKey?.let { saved[it] } ?: 0.0
+		_seconds.value = streamKey?.let { saved[it] }?.let(::clampSubtitleOffsetSeconds) ?: 0.0
 	}
 
 	fun setSeconds(value: Double, persist: Boolean = true) {
-		val rounded = round(value * 10.0) / 10.0
-		_seconds.value = rounded
+		_seconds.value = clampSubtitleOffsetSeconds(value)
 		if (persist) scheduleSave()
 	}
 

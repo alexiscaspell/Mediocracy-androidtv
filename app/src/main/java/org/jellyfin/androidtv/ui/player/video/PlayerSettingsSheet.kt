@@ -96,19 +96,29 @@ private fun SettingsSheetBody(
 			text = stringResource(R.string.lbl_subtitle_offset),
 			style = LocalTextStyle.current.copy(color = MediocracyPlayerTheme.TextMuted, fontSize = 13.sp),
 		)
+		Text(
+			text = "%+.1fs".format(seconds),
+			modifier = Modifier.padding(horizontal = 4.dp),
+			style = LocalTextStyle.current.copy(color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp),
+		)
+		// Fine steps (same as before) + coarse ±1/±10 so large offsets like -15.6 are practical on D-pad.
 		Row(
 			horizontalArrangement = Arrangement.spacedBy(6.dp),
 			verticalAlignment = Alignment.CenterVertically,
 		) {
 			SheetChip("−0.5") { onNudge(-0.5) }
 			SheetChip("−0.1") { onNudge(-0.1) }
-			Text(
-				text = "%+.1fs".format(seconds),
-				modifier = Modifier.padding(horizontal = 8.dp),
-				style = LocalTextStyle.current.copy(color = Color.White, fontWeight = FontWeight.Bold),
-			)
 			SheetChip("+0.1") { onNudge(0.1) }
 			SheetChip("+0.5") { onNudge(0.5) }
+		}
+		Row(
+			horizontalArrangement = Arrangement.spacedBy(6.dp),
+			verticalAlignment = Alignment.CenterVertically,
+		) {
+			SheetChip("−10") { onNudge(-10.0) }
+			SheetChip("−1") { onNudge(-1.0) }
+			SheetChip("+1") { onNudge(1.0) }
+			SheetChip("+10") { onNudge(10.0) }
 			SheetChip("0", onClick = onResetOffset)
 		}
 		Text(

@@ -1,9 +1,12 @@
 package org.jellyfin.androidtv.ui.itemdetail
 
 import android.content.ActivityNotFoundException
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -16,6 +19,8 @@ import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.data.model.DataRefreshService
 import org.jellyfin.androidtv.data.repository.ItemMutationRepository
 import org.jellyfin.androidtv.data.repository.ItemRepository
+import org.jellyfin.androidtv.integration.mediocracy.parseSubtitleOffsetSeconds
+import org.jellyfin.androidtv.integration.mediocracy.subtitleLabel
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.util.TimeUtils
@@ -23,7 +28,6 @@ import org.jellyfin.androidtv.util.apiclient.getSeriesOverview
 import org.jellyfin.androidtv.util.popupMenu
 import org.jellyfin.androidtv.util.sdk.TrailerUtils.getExternalTrailerIntent
 import org.jellyfin.androidtv.util.sdk.compat.canResume
-import org.jellyfin.androidtv.integration.mediocracy.subtitleLabel
 import org.jellyfin.androidtv.util.sdk.compat.copyWithUserData
 import org.jellyfin.androidtv.util.showIfNotEmpty
 import org.jellyfin.sdk.api.client.ApiClient
@@ -510,18 +514,47 @@ private fun FullDetailsFragment.showSubtitleOffsetActions(
 ) {
 	controller.selectStream(stream)
 	val ctx = requireContext()
-	val pad = (16 * resources.displayMetrics.density).toInt()
-	val gap = (8 * resources.displayMetrics.density).toInt()
+	val density = resources.displayMetrics.density
+	val pad = (16 * density).toInt()
+	val gap = (8 * density).toInt()
 
-	val valueView = TextView(ctx).apply {
+	val valueInput = EditText(ctx).apply {
+		inputType = InputType.TYPE_CLASS_NUMBER or
+			InputType.TYPE_NUMBER_FLAG_SIGNED or
+			InputType.TYPE_NUMBER_FLAG_DECIMAL
+		imeOptions = EditorInfo.IME_ACTION_DONE
 		textSize = 28f
 		gravity = Gravity.CENTER
 		setPadding(pad, pad, pad, pad)
+		hint = "-15.6"
+		setSelectAllOnFocus(true)
 	}
 	fun refreshValue() {
-		valueView.text = "%+.1fs".format(controller.seconds.value)
+		valueInput.setText("%+.1f".format(controller.seconds.value))
+		valueInput.setSelection(valueInput.text.length)
+	}
+	fun applyTypedValue() {
+		val parsed = parseSubtitleOffsetSeconds(valueInput.text?.toString())
+		if (parsed != null) {
+			controller.setSeconds(parsed, persist = true)
+			refreshValue()
+		} else {
+			refreshValue()
+			Toast.makeText(ctx, R.string.msg_subtitle_offset_invalid, Toast.LENGTH_SHORT).show()
+		}
 	}
 	refreshValue()
+	valueInput.setOnEditorActionListener { _, actionId, _ ->
+		if (actionId == EditorInfo.IME_ACTION_DONE) {
+			applyTypedValue()
+			true
+		} else {
+			false
+		}
+	}
+	valueInput.setOnFocusChangeListener { _, hasFocus ->
+		if (!hasFocus) applyTypedValue()
+	}
 
 	fun nudgeButton(label: String, delta: Double) = Button(ctx).apply {
 		text = label
@@ -531,14 +564,15 @@ private fun FullDetailsFragment.showSubtitleOffsetActions(
 		}
 	}
 
-	val nudges = LinearLayout(ctx).apply {
+	fun nudgeRow(vararg steps: Pair<String, Double>) = LinearLayout(ctx).apply {
 		orientation = LinearLayout.HORIZONTAL
 		gravity = Gravity.CENTER
-		addView(nudgeButton("−0.5", -0.5))
-		addView(nudgeButton("−0.1", -0.1))
-		addView(nudgeButton("+0.1", 0.1))
-		addView(nudgeButton("+0.5", 0.5))
+		steps.forEach { (label, delta) -> addView(nudgeButton(label, delta)) }
 	}
+
+	// Fine + coarse steps so ±15.6 is reachable without hundreds of clicks (matches web ±999).
+	val fineNudges = nudgeRow("−0.5" to -0.5, "−0.1" to -0.1, "+0.1" to 0.1, "+0.5" to 0.5)
+	val coarseNudges = nudgeRow("−10" to -10.0, "−1" to -1.0, "+1" to 1.0, "+10" to 10.0)
 
 	val reset = Button(ctx).apply {
 		text = getString(R.string.lbl_subtitle_offset_reset)
@@ -561,11 +595,20 @@ private fun FullDetailsFragment.showSubtitleOffsetActions(
 		}
 	}
 
+	val hint = TextView(ctx).apply {
+		text = getString(R.string.lbl_subtitle_offset_hint)
+		gravity = Gravity.CENTER
+		textSize = 12f
+		setPadding(pad / 2, 0, pad / 2, gap)
+	}
+
 	val root = LinearLayout(ctx).apply {
 		orientation = LinearLayout.VERTICAL
 		setPadding(pad, gap, pad, gap)
-		addView(valueView)
-		addView(nudges)
+		addView(valueInput)
+		addView(hint)
+		addView(fineNudges)
+		addView(coarseNudges)
 		addView(reset)
 		addView(delete)
 	}
@@ -573,6 +616,6 @@ private fun FullDetailsFragment.showSubtitleOffsetActions(
 	android.app.AlertDialog.Builder(ctx)
 		.setTitle(stream.subtitleLabel())
 		.setView(root)
-		.setPositiveButton(android.R.string.ok, null)
+		.setPositiveButton(android.R.string.ok) { _, _ -> applyTypedValue() }
 		.show()
 }
