@@ -71,7 +71,8 @@ class SubtitleOffsetController(
 		if (itemId == null) return
 		scope.launch {
 			saved = api.listOffsets(itemId.toString()).associate { it.streamKey to it.offsetSeconds }
-			_seconds.value = streamKey?.let { saved[it] }?.let(::clampSubtitleOffsetSeconds) ?: 0.0
+			// Re-resolve against the active stream (may be Spanish external with a file: key).
+			_seconds.value = currentStreamOffset()?.let(::clampSubtitleOffsetSeconds) ?: 0.0
 		}
 	}
 
@@ -79,7 +80,15 @@ class SubtitleOffsetController(
 		_selectedIndex.value = stream?.index ?: -1
 		streamKey = stream?.let(::mediaStreamKey)
 		label = stream?.subtitleLabel().orEmpty()
-		_seconds.value = streamKey?.let { saved[it] }?.let(::clampSubtitleOffsetSeconds) ?: 0.0
+		_seconds.value = currentStreamOffset()?.let(::clampSubtitleOffsetSeconds) ?: 0.0
+	}
+
+	private fun currentStreamOffset(): Double? {
+		val idx = _selectedIndex.value
+		val stream = _streams.value.firstOrNull { it.index == idx }
+			?: currentItem?.mediaStreams?.firstOrNull { it.type == MediaStreamType.SUBTITLE && it.index == idx }
+			?: return streamKey?.let { saved[it] }
+		return lookupSavedOffset(saved, stream) ?: streamKey?.let { saved[it] }
 	}
 
 	fun setSeconds(value: Double, persist: Boolean = true) {
