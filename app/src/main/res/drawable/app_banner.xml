@@ -1,4 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fallback layer-list; Fire TV primarily uses @mipmap/app_banner. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@drawable/app_banner_background" />
-    <item android:drawable="@drawable/app_banner_foreground" />
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#000B25" />
+        </shape>
+    </item>
+    <item
+        android:drawable="@drawable/app_logo"
+        android:gravity="center" />
 </layer-list>

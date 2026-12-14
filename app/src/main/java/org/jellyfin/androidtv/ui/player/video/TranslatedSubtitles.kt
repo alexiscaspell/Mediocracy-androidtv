@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.TypefaceCompat
 import androidx.core.graphics.alpha
+import androidx.core.text.HtmlCompat
 import androidx.media3.common.text.Cue
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.CaptionStyleCompat
@@ -57,10 +58,16 @@ fun TranslatedSubtitles(
 			if (text.isBlank()) {
 				view.setCues(emptyList())
 			} else {
+				// Jellyfin/LibreTranslate SRT often keeps <i>/<b>/<font>; ExoPlayer native
+				// cues parse those as Spanned — plain setText() shows the tags literally.
+				val html = text
+					.replace("&nbsp;", " ")
+					.replace("\n", "<br>")
+				val spanned = HtmlCompat.fromHtml(html, HtmlCompat.FROM_HTML_MODE_COMPACT)
 				view.setCues(
 					listOf(
 						Cue.Builder()
-							.setText(text)
+							.setText(spanned)
 							.build()
 					)
 				)
