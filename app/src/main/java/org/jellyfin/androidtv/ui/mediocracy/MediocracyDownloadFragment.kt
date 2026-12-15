@@ -76,6 +76,7 @@ import org.jellyfin.androidtv.integration.mediocracy.MediocracyApi
 import org.jellyfin.androidtv.integration.mediocracy.SubtitleLibItem
 import org.jellyfin.androidtv.integration.mediocracy.SubtitleSearchHit
 import org.jellyfin.androidtv.integration.mediocracy.TorrentHit
+import org.jellyfin.androidtv.integration.mediocracy.TorrentJob
 import org.jellyfin.androidtv.integration.mediocracy.TorrentVendor
 import org.jellyfin.androidtv.integration.mediocracy.TvEpisode
 import org.jellyfin.androidtv.integration.mediocracy.TvShow
@@ -138,7 +139,8 @@ class MediocracyDownloadFragment : Fragment() {
 		var season by remember { mutableIntStateOf(1) }
 		var episodes by remember { mutableStateOf(listOf<TvEpisode>()) }
 		var selectedEps by remember { mutableStateOf(setOf<Int>()) }
-		var jobsText by remember { mutableStateOf("No jobs") }
+		var jobs by remember { mutableStateOf(listOf<TorrentJob>()) }
+		var cancelingIds by remember { mutableStateOf(setOf<String>()) }
 		var vendors by remember { mutableStateOf(listOf<TorrentVendor>()) }
 		var filters by remember { mutableStateOf(DownloadFilterState()) }
 		var libItems by remember { mutableStateOf(listOf<SubtitleLibItem>()) }
@@ -158,11 +160,12 @@ class MediocracyDownloadFragment : Fragment() {
 		LaunchedEffect(tab) {
 			if (tab == 3) {
 				while (true) {
-					val jobs = api.torrentJobs()
-					jobsText = jobs.joinToString("\n") { j ->
-						"${j.title}\n${j.agent?.state ?: ""}  ${"%.0f".format(j.agent?.progressPct ?: 0.0)}%"
-					}.ifBlank { "No jobs" }
-					delay(3000)
+					jobs = api.torrentJobs()
+						.sortedWith(
+							compareByDescending<TorrentJob> { it.createdAt.ifBlank { it.id } }
+								.thenByDescending { it.id },
+						)
+					delay(2500)
 				}
 			}
 		}
@@ -529,7 +532,54 @@ class MediocracyDownloadFragment : Fragment() {
 						}
 					}
 				}
-				tab == 3 -> Text(jobsText, color = Color.White, modifier = Modifier.padding(28.dp))
+				tab == 3 -> {
+					if (jobs.isEmpty()) {
+						Text(
+							"No downloads yet.",
+							color = Muted,
+							modifier = Modifier.padding(28.dp),
+						)
+					} else {
+						LazyColumn(
+							modifier = Modifier
+								.fillMaxSize()
+								.padding(horizontal = 28.dp, vertical = 12.dp),
+							verticalArrangement = Arrangement.spacedBy(10.dp),
+						) {
+							item {
+								Text(
+									"Active and recent downloads",
+									color = Muted,
+									modifier = Modifier.padding(bottom = 4.dp),
+								)
+							}
+							items(jobs, key = { it.id.ifBlank { it.title } }) { job ->
+								JobCard(
+									job = job,
+									canceling = job.id in cancelingIds,
+									onCancel = {
+										if (job.id.isBlank() || job.id in cancelingIds) return@JobCard
+										scope.launch {
+											cancelingIds = cancelingIds + job.id
+											val ok = runCatching { api.torrentCancel(job.id) }.getOrDefault(false)
+											if (ok) {
+												jobs = api.torrentJobs()
+													.sortedWith(
+														compareByDescending<TorrentJob> { it.createdAt.ifBlank { it.id } }
+															.thenByDescending { it.id },
+													)
+												status = "Canceled ${job.title.ifBlank { job.id }}"
+											} else {
+												status = "Cancel failed"
+											}
+											cancelingIds = cancelingIds - job.id
+										}
+									},
+								)
+							}
+						}
+					}
+				}
 				tab == 4 -> LazyColumn(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
 					items(vendors, key = { it.id }) { v ->
 						FocusRow(
@@ -660,6 +710,117 @@ private fun SeriesDetail(
 					}
 				}
 			}
+		}
+	}
+}
+
+private fun jobIsActive(state: String): Boolean {
+	val s = state.lowercase()
+	return s == "queued" || s == "fetching_metadata" || s == "downloading"
+}
+
+private fun formatJobBytes(n: Long): String {
+	if (n <= 0) return ""
+	val kb = 1024.0
+	val mb = kb * 1024
+	val gb = mb * 1024
+	return when {
+		n >= gb -> "%.1f GB".format(n / gb)
+		n >= mb -> "%.0f MB".format(n / mb)
+		n >= kb -> "%.0f KB".format(n / kb)
+		else -> "$n B"
+	}
+}
+
+private fun formatJobSpeed(bps: Long): String {
+	if (bps <= 0) return ""
+	return formatJobBytes(bps) + "/s"
+}
+
+private fun formatJobEta(seconds: Long): String {
+	if (seconds <= 0) return ""
+	val h = seconds / 3600
+	val m = (seconds % 3600) / 60
+	val s = seconds % 60
+	return when {
+		h > 0 -> "%dh %02dm".format(h, m)
+		m > 0 -> "%dm %02ds".format(m, s)
+		else -> "%ds".format(s)
+	}
+}
+
+@Composable
+private fun JobCard(
+	job: TorrentJob,
+	canceling: Boolean,
+	onCancel: () -> Unit,
+) {
+	val agent = job.agent
+	val stateName = agent?.state?.ifBlank { "unknown" } ?: "unknown"
+	val pct = (agent?.progressPct ?: 0.0).coerceIn(0.0, 100.0)
+	val done = agent?.bytesComplete ?: 0L
+	val total = agent?.bytesTotal ?: 0L
+	val parts = buildList {
+		add(stateName)
+		add("%.1f%%".format(pct))
+		if (total > 0) add("${formatJobBytes(done)} / ${formatJobBytes(total)}")
+		formatJobSpeed(agent?.downloadBytesSec ?: 0).takeIf { it.isNotBlank() }?.let(::add)
+		if (stateName.equals("downloading", ignoreCase = true)) {
+			formatJobEta(agent?.etaSeconds ?: 0).takeIf { it.isNotBlank() }?.let(::add)
+		}
+		job.nodeId.takeIf { it.isNotBlank() }?.let { add("@ $it") }
+		agent?.error?.takeIf { it.isNotBlank() }?.let(::add)
+	}
+	val barColor = when (stateName.lowercase()) {
+		"completed" -> Seed
+		"failed" -> Color(0xFFE50914)
+		"canceled", "cancelled" -> Color(0xFF6B6B76)
+		else -> Accent
+	}
+	val active = jobIsActive(stateName)
+	Column(
+		Modifier
+			.fillMaxWidth()
+			.background(CardBg, RoundedCornerShape(8.dp))
+			.padding(14.dp),
+	) {
+		Row(
+			verticalAlignment = Alignment.Top,
+			horizontalArrangement = Arrangement.spacedBy(12.dp),
+		) {
+			Column(Modifier.weight(1f)) {
+				Text(
+					job.title.ifBlank { job.id.ifBlank { "Download" } },
+					color = Color.White,
+					fontWeight = FontWeight.Bold,
+				)
+				Text(
+					parts.joinToString(" · "),
+					color = Muted,
+					fontSize = 13.sp,
+					modifier = Modifier.padding(top = 4.dp),
+				)
+			}
+			if (active) {
+				Chip(
+					label = if (canceling) "Canceling…" else "Cancel",
+					onClick = onCancel,
+				)
+			}
+		}
+		Box(
+			Modifier
+				.fillMaxWidth()
+				.padding(top = 8.dp)
+				.height(8.dp)
+				.background(Color(0x1FFFFFFF), RoundedCornerShape(4.dp)),
+		) {
+			Box(
+				Modifier
+					.fillMaxWidth(fraction = (pct / 100.0).toFloat().coerceIn(0f, 1f))
+					.fillMaxHeight()
+					.background(barColor, RoundedCornerShape(4.dp)),
+			)
 		}
 	}
 }

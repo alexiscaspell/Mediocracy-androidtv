@@ -60,6 +60,7 @@ data class TorrentJob(
 	@SerialName("node_id") val nodeId: String = "",
 	@SerialName("rel_dir") val relDir: String = "",
 	val title: String = "",
+	@SerialName("created_at") val createdAt: String = "",
 	val agent: TorrentAgentStatus? = null,
 )
 
@@ -70,6 +71,8 @@ data class TorrentAgentStatus(
 	val error: String = "",
 	@SerialName("bytes_complete") val bytesComplete: Long = 0,
 	@SerialName("bytes_total") val bytesTotal: Long = 0,
+	@SerialName("download_bytes_sec") val downloadBytesSec: Long = 0,
+	@SerialName("eta_seconds") val etaSeconds: Long = 0,
 )
 
 @Serializable
@@ -289,6 +292,11 @@ class MediocracyApi(
 		},
 		emptyList(),
 	)
+
+	suspend fun torrentCancel(jobId: String): Boolean {
+		if (jobId.isBlank()) return false
+		return sendJson("POST", "/mediocracy/torrent/jobs/${enc(jobId)}/cancel", "{}").first
+	}
 
 	suspend fun listVendors() = getJson(
 		"/mediocracy/torrent/vendors",
