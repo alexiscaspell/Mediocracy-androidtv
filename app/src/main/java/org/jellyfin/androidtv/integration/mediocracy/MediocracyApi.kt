@@ -134,6 +134,8 @@ data class SubtitleSearchHit(
 	val release: String = "",
 	val provider: String = "",
 	val source: String = "",
+	val downloads: Int = 0,
+	@SerialName("hearing_impaired") val hearingImpaired: Boolean = false,
 	@SerialName("file_id") val fileId: Long = 0,
 	@SerialName("download_url") val downloadUrl: String = "",
 	@SerialName("jellyfin_subtitle_id") val jellyfinSubtitleId: String = "",

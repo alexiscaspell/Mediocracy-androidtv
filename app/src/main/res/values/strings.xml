@@ -388,6 +388,7 @@
     <string name="lbl_download">Download</string>
     <string name="lbl_upload">Upload</string>
     <string name="lbl_translate">Translate</string>
+    <string name="lbl_get_subtitles">Get subtitles</string>
     <string name="lbl_delete_subtitle">Delete subtitle file</string>
     <string name="msg_no_subtitles">No subtitles on this title</string>
     <string name="msg_subtitle_deleted">Subtitle deleted</string>

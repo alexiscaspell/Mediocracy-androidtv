@@ -9,10 +9,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -38,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.integration.mediocracy.SubtitleFetchController
+import org.jellyfin.androidtv.integration.mediocracy.SubtitleFetchPhase
 import org.jellyfin.androidtv.integration.mediocracy.SubtitleOffsetController
 import org.jellyfin.androidtv.integration.mediocracy.TranslateController
 import org.jellyfin.androidtv.ui.base.Icon
@@ -72,6 +77,7 @@ fun VideoPlayerControls(
 	var showAudio by remember { mutableStateOf(false) }
 	var showSettings by remember { mutableStateOf(false) }
 	var showTranslate by remember { mutableStateOf(false) }
+	var showFetchSubs by remember { mutableStateOf(false) }
 
 	val subtitleOptions = remember(item?.id, item?.mediaStreams) {
 		buildList {
@@ -181,6 +187,14 @@ fun VideoPlayerControls(
 
 			Box {
 				TranslateButton(expanded = showTranslate, onExpandedChange = { showTranslate = it })
+			}
+
+			Box {
+				SubtitleFetchButton(
+					expanded = showFetchSubs,
+					onExpandedChange = { showFetchSubs = it },
+					playbackManager = playbackManager,
+				)
 			}
 
 			Box {
@@ -358,6 +372,140 @@ private val translateLangs = listOf(
 	"de" to "German",
 	"it" to "Italian",
 )
+
+@Composable
+private fun SubtitleFetchButton(
+	expanded: Boolean,
+	onExpandedChange: (Boolean) -> Unit,
+	playbackManager: PlaybackManager,
+	controller: SubtitleFetchController = koinInject(),
+) {
+	val busy by controller.busy.collectAsState()
+	val status by controller.status.collectAsState()
+	val phase by controller.phase.collectAsState()
+	val results by controller.results.collectAsState()
+	val language by controller.language.collectAsState()
+	val attached by controller.attachedStream.collectAsState()
+	val entry by rememberQueueEntry(playbackManager)
+
+	LaunchedEffect(expanded) {
+		if (expanded) controller.resetUi()
+	}
+	LaunchedEffect(attached) {
+		val stream = attached ?: return@LaunchedEffect
+		playbackManager.backend.selectSubtitleTrack(
+			language = stream.language,
+			label = stream.displayTitle ?: stream.title,
+			enabled = true,
+		)
+		onExpandedChange(false)
+	}
+
+	OsdIconButton(
+		onClick = { onExpandedChange(true) },
+		enabled = !busy && entry?.baseItem != null,
+	) {
+		Icon(
+			imageVector = ImageVector.vectorResource(R.drawable.ic_download),
+			contentDescription = stringResource(R.string.lbl_get_subtitles),
+		)
+	}
+	Popover(
+		expanded = expanded,
+		onDismissRequest = { if (!busy) onExpandedChange(false) },
+		alignment = Alignment.TopCenter,
+		offset = DpOffset(0.dp, (-8).dp),
+		backgroundColor = MediocracyPlayerTheme.Panel,
+	) {
+		Column(
+			Modifier
+				.widthIn(min = 280.dp, max = 420.dp)
+				.heightIn(max = 360.dp)
+				.verticalScroll(rememberScrollState())
+				.padding(10.dp),
+			verticalArrangement = Arrangement.spacedBy(4.dp),
+		) {
+			Text(
+				text = stringResource(R.string.lbl_get_subtitles),
+				style = LocalTextStyle.current.copy(
+					color = MediocracyPlayerTheme.Text,
+					fontWeight = FontWeight.Bold,
+				),
+				modifier = Modifier.padding(bottom = 4.dp),
+			)
+			if (!status.isNullOrBlank()) {
+				Text(
+					text = status.orEmpty(),
+					style = LocalTextStyle.current.copy(
+						color = if (status!!.contains("fail", ignoreCase = true) ||
+							status!!.contains("No subtitle", ignoreCase = true)
+						) {
+							MediocracyPlayerTheme.Accent
+						} else {
+							MediocracyPlayerTheme.TextMuted
+						},
+					),
+					modifier = Modifier.padding(bottom = 4.dp),
+				)
+			}
+			when (phase) {
+				SubtitleFetchPhase.Language -> {
+					SubtitleFetchController.languages.forEach { (code, label) ->
+						val mark = if (code == language) " · last" else ""
+						OsdIconButton(
+							enabled = !busy,
+							onClick = { controller.search(entry?.baseItem, code) },
+						) {
+							Text(
+								text = label + mark,
+								style = LocalTextStyle.current.copy(color = MediocracyPlayerTheme.Text),
+							)
+						}
+					}
+				}
+				SubtitleFetchPhase.Results -> {
+					OsdIconButton(
+						enabled = !busy,
+						onClick = { controller.backToLanguage() },
+					) {
+						Text(
+							text = "← Language",
+							style = LocalTextStyle.current.copy(color = MediocracyPlayerTheme.TextMuted),
+						)
+					}
+					results.forEach { hit ->
+						val meta = listOfNotNull(
+							hit.provider.ifBlank { hit.source }.ifBlank { null },
+							hit.language.uppercase().ifBlank { null },
+							hit.downloads.takeIf { it > 0 }?.let { "$it downloads" },
+							"HI".takeIf { hit.hearingImpaired },
+						).joinToString(" · ")
+						OsdIconButton(
+							enabled = !busy,
+							onClick = { controller.attach(entry?.baseItem, hit) },
+						) {
+							Column {
+								Text(
+									text = hit.release.ifBlank { hit.title }.ifBlank { "Subtitle" },
+									style = LocalTextStyle.current.copy(color = MediocracyPlayerTheme.Text),
+								)
+								if (meta.isNotBlank()) {
+									Text(
+										text = meta,
+										style = LocalTextStyle.current.copy(
+											color = MediocracyPlayerTheme.TextMuted,
+											fontSize = 12.sp,
+										),
+									)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
 
 @Composable
 private fun TranslateButton(
