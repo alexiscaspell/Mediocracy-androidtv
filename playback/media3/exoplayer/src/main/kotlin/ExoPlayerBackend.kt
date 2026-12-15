@@ -9,6 +9,7 @@ import androidx.annotation.OptIn
 import androidx.core.content.getSystemService
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -34,7 +35,9 @@ import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
 import io.github.peerless2012.ass.media.type.AssRenderType
 import io.github.peerless2012.ass.media.widget.AssSubtitleView
 import org.jellyfin.playback.core.backend.BasePlayerBackend
+import android.net.Uri
 import org.jellyfin.playback.core.mediastream.MediaStream
+import org.jellyfin.playback.core.mediastream.MediaStreamSubtitleTrack
 import org.jellyfin.playback.core.mediastream.PlayableMediaStream
 import org.jellyfin.playback.core.mediastream.mediaStream
 import org.jellyfin.playback.core.mediastream.mediatype.MediaType
@@ -47,6 +50,7 @@ import org.jellyfin.playback.core.support.PlaySupportReport
 import org.jellyfin.playback.core.timedevent.TimedEvent
 import org.jellyfin.playback.core.ui.PlayerSubtitleView
 import org.jellyfin.playback.core.ui.PlayerSurfaceView
+import org.jellyfin.playback.media3.exoplayer.mapping.getFfmpegSubtitleMimeType
 import org.jellyfin.playback.media3.exoplayer.support.getPlaySupportReport
 import org.jellyfin.playback.media3.exoplayer.support.toFormats
 import timber.log.Timber
@@ -238,11 +242,7 @@ class ExoPlayerBackend(
 
 	override fun prepareItem(item: QueueEntry) {
 		val stream = requireNotNull(item.mediaStream)
-		val mediaItem = MediaItem.Builder().apply {
-			setTag(item)
-			setMediaId(stream.hashCode().toString())
-			setUri(stream.url)
-		}.build()
+		val mediaItem = buildMediaItem(item, stream)
 
 		// Remove any excessive items from the start
 		while (exoPlayer.mediaItemCount > MEDIA_ITEM_COUNT_MAX - 1) exoPlayer.removeMediaItem(0)
@@ -252,6 +252,27 @@ class ExoPlayerBackend(
 
 		// Instruct exoplayer to prepare
 		exoPlayer.prepare()
+	}
+
+	private fun buildMediaItem(item: QueueEntry, stream: PlayableMediaStream): MediaItem {
+		val subtitleConfigs = stream.tracks
+			.filterIsInstance<MediaStreamSubtitleTrack>()
+			.map { track ->
+				MediaItem.SubtitleConfiguration.Builder(Uri.parse(track.url))
+					.setId("MC_EXTERNAL:${track.url.hashCode()}")
+					.setMimeType(getFfmpegSubtitleMimeType(track.codec, MimeTypes.APPLICATION_SUBRIP))
+					.setLanguage(track.language)
+					.setLabel(track.label)
+					.build()
+			}
+		return MediaItem.Builder().apply {
+			setTag(item)
+			setMediaId(stream.hashCode().toString())
+			setUri(stream.url)
+			if (subtitleConfigs.isNotEmpty()) {
+				setSubtitleConfigurations(subtitleConfigs)
+			}
+		}.build()
 	}
 
 	override fun playItem(item: QueueEntry) {
@@ -401,6 +422,39 @@ class ExoPlayerBackend(
 				}
 				.build()
 		}
+	}
+
+	override fun addExternalSubtitle(
+		url: String,
+		language: String?,
+		label: String?,
+		mimeType: String,
+	) {
+		if (url.isBlank()) return
+		val current = exoPlayer.currentMediaItem ?: return
+		val existing = current.localConfiguration?.subtitleConfigurations.orEmpty()
+		if (existing.any { it.uri.toString() == url }) {
+			selectSubtitleTrack(language, label, enabled = true)
+			return
+		}
+		val config = MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
+			.setId("MC_EXTERNAL:${url.hashCode()}")
+			.setMimeType(mimeType.ifBlank { MimeTypes.APPLICATION_SUBRIP })
+			.setLanguage(language)
+			.setLabel(label)
+			.build()
+		val updated = current.buildUpon()
+			.setSubtitleConfigurations(existing + config)
+			.build()
+		val pos = exoPlayer.currentPosition
+		val playWhenReady = exoPlayer.playWhenReady
+		exoPlayer.setMediaItem(updated, pos)
+		exoPlayer.prepare()
+		exoPlayer.playWhenReady = playWhenReady
+		// Give ExoPlayer a moment to register the new text track, then select it.
+		subtitleHandler.postDelayed({
+			selectSubtitleTrack(language, label, enabled = true)
+		}, 400)
 	}
 
 	override fun selectAudioTrack(language: String?, label: String?) {

@@ -131,7 +131,7 @@ class JellyfinMediaStreamResolver(
 		identifier = playSessionId,
 		conversionMethod = conversionMethod,
 		container = getMediaStreamContainer(),
-		tracks = getTracks(),
+		tracks = getTracks(api),
 		queueEntry = queueEntry,
 		url = url,
 	)

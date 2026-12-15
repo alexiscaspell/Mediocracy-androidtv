@@ -516,8 +516,13 @@ class MediocracyDownloadFragment : Fragment() {
 									scope.launch {
 										status = "Attaching to ${lib.title}…"
 										val lang = filters.language.let { if (it == "any") "en" else it }
-										val ok = api.subtitleAttach(lib, hit, lang)
-										status = if (ok) "Attached to ${lib.title}" else "Attach failed"
+										val attached = api.subtitleAttach(lib, hit, lang)
+										status = if (attached.ok) {
+											"Attached to ${lib.title}" +
+												attached.relPath.takeIf { it.isNotBlank() }?.let { " → $it" }.orEmpty()
+										} else {
+											attached.error.ifBlank { "Attach failed" }
+										}
 									}
 								},
 							)

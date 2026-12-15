@@ -54,6 +54,17 @@ interface PlayerBackend {
 	 */
 	fun selectSubtitleTrack(language: String?, label: String?, enabled: Boolean) {}
 
+	/**
+	 * Add an external subtitle file (e.g. gateway sidecar URL) to the current item and select it.
+	 * Used after mid-playback attach when PlaybackInfo was not re-resolved yet.
+	 */
+	fun addExternalSubtitle(
+		url: String,
+		language: String?,
+		label: String?,
+		mimeType: String = "application/x-subrip",
+	) {}
+
 	/** Prefer an audio track by ISO language and/or display label. */
 	fun selectAudioTrack(language: String?, label: String?) {}
 }

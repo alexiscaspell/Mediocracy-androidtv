@@ -111,7 +111,7 @@ val appModule = module {
 	single { org.jellyfin.androidtv.integration.mediocracy.MediocracyApi(get(), get(), get()) }
 	single { org.jellyfin.androidtv.integration.mediocracy.SubtitleOffsetController(get()) }
 	single { org.jellyfin.androidtv.integration.mediocracy.TranslateController(get(), get(), get()) }
-	single { org.jellyfin.androidtv.integration.mediocracy.SubtitleFetchController(get(), get(), get(), androidContext()) }
+	single { org.jellyfin.androidtv.integration.mediocracy.SubtitleFetchController(get(), get(), get(), get(), androidContext()) }
 
 	// Coil (images)
 	single {

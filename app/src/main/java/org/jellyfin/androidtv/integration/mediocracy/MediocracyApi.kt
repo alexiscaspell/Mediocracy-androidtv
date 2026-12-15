@@ -148,6 +148,15 @@ private data class SubtitleSearchList(
 	val error: String = "",
 )
 
+@Serializable
+data class SubtitleAttachResult(
+	val ok: Boolean = false,
+	@SerialName("rel_path") val relPath: String = "",
+	@SerialName("item_id") val itemId: String = "",
+	val source: String = "",
+	val error: String = "",
+)
+
 data class SubtitleSearchOutcome(
 	val results: List<SubtitleSearchHit> = emptyList(),
 	val error: String = "",
@@ -367,8 +376,10 @@ class MediocracyApi(
 		item: SubtitleLibItem,
 		hit: SubtitleSearchHit,
 		language: String,
-	): Boolean {
+	): SubtitleAttachResult {
 		val lang = language.ifBlank { hit.language.ifBlank { "en" } }.let { if (it == "any") "en" else it }
+		// Leave rel_path empty — gateway resolves from VirtualFolders + item Path
+		// (absolute /media/... from the client previously wrote double-root sidecars).
 		val payload = buildString {
 			append("{")
 			append("\"item_id\":${jsonStr(item.id)},")
@@ -376,11 +387,25 @@ class MediocracyApi(
 			append("\"source\":${jsonStr(hit.source.ifBlank { "jellyfin" })},")
 			append("\"file_id\":${hit.fileId},")
 			append("\"language\":${jsonStr(lang)},")
-			append("\"rel_path\":${jsonStr(item.relPath)},")
+			append("\"rel_path\":\"\",")
 			append("\"download_url\":${jsonStr(hit.downloadUrl)}")
 			append("}")
 		}
-		return sendJson("POST", "/mediocracy/subtitles/attach", payload).first
+		val (ok, text) = sendJson("POST", "/mediocracy/subtitles/attach", payload)
+		if (!ok) {
+			return SubtitleAttachResult(ok = false, error = text.ifBlank { "attach failed" })
+		}
+		return runCatching { json.decodeFromString<SubtitleAttachResult>(text) }
+			.getOrElse { SubtitleAttachResult(ok = true) }
+			.let { if (it.ok) it else it.copy(ok = true) }
+	}
+
+	/** Absolute URL for a local sidecar served by the gateway (includes api_key). */
+	fun sidecarFileUrl(relPath: String): String? {
+		if (relPath.isBlank()) return null
+		val (base, token) = authHeaders() ?: return null
+		val encPath = enc(relPath)
+		return "$base/mediocracy/subtitles/file?rel_path=$encPath&api_key=${enc(token)}"
 	}
 
 	suspend fun subtitleDelete(itemId: String, userId: String, streamIndex: Int): Boolean {

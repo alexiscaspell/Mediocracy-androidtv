@@ -60,4 +60,10 @@ data class MediaStreamVideoTrack(
 	val videoRange: String?,
 ) : MediaStreamTrack
 
-// TODO: Add subtitle track
+data class MediaStreamSubtitleTrack(
+	override val codec: String,
+	val language: String?,
+	val label: String?,
+	/** Absolute URL reachable by ExoPlayer (include api_key when needed). */
+	val url: String,
+) : MediaStreamTrack
