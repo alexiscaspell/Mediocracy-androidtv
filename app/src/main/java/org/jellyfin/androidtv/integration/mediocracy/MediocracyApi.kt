@@ -1,6 +1,7 @@
 package org.jellyfin.androidtv.integration.mediocracy
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -16,6 +17,7 @@ import org.jellyfin.sdk.api.client.HttpClientOptions
 import org.jellyfin.sdk.api.okhttp.OkHttpFactory
 import timber.log.Timber
 import java.io.File
+import kotlin.time.Duration.Companion.seconds
 
 @Serializable
 data class SubtitleOffset(
@@ -226,7 +228,12 @@ class MediocracyApi(
 		}.onFailure { Timber.w(it, "GET %s failed", path) }.getOrDefault(fallback)
 	}
 
-	private suspend fun sendJson(method: String, path: String, payload: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+	private suspend fun sendJson(
+		method: String,
+		path: String,
+		payload: String,
+		timeoutSeconds: Long? = null,
+	): Pair<Boolean, String> = withContext(Dispatchers.IO) {
 		val (base, token) = authHeaders() ?: return@withContext false to "not signed in"
 		val body = payload.toRequestBody("application/json; charset=utf-8".toMediaType())
 		val builder = Request.Builder().url("$base$path")
@@ -238,8 +245,16 @@ class MediocracyApi(
 			"DELETE" -> builder.delete(body)
 			else -> builder.post(body)
 		}.build()
+		val options = if (timeoutSeconds == null) {
+			httpClientOptions
+		} else {
+			httpClientOptions.copy(
+				requestTimeout = timeoutSeconds.seconds,
+				socketTimeout = timeoutSeconds.seconds,
+			)
+		}
 		runCatching {
-			okHttpFactory.createClient(httpClientOptions).newCall(request).execute().use { resp ->
+			okHttpFactory.createClient(options).newCall(request).execute().use { resp ->
 				val text = resp.body?.string().orEmpty()
 				resp.isSuccessful to if (resp.isSuccessful) text else text.ifBlank { "HTTP ${resp.code}" }
 			}
@@ -430,9 +445,22 @@ class MediocracyApi(
 	): TranslateResult {
 		val payload =
 			"""{"item_id":${jsonStr(itemId)},"media_source_id":${jsonStr(mediaSourceId)},"stream_index":$streamIndex,"source":${jsonStr(source.ifBlank { "auto" })},"target":${jsonStr(target)}}"""
-		val (ok, text) = sendJson("POST", "/mediocracy/subtitles/translate", payload)
+		var ok = false
+		var text = ""
+		repeat(3) { attempt ->
+			val result = sendJson("POST", "/mediocracy/subtitles/translate", payload, timeoutSeconds = 90)
+			ok = result.first
+			text = result.second
+			if (ok) return@repeat
+			val retryable = text.contains("502") || text.contains("503") || text.contains("504") ||
+				text.contains("pending", ignoreCase = true) ||
+				text.contains("timeout", ignoreCase = true) ||
+				text.contains("timed out", ignoreCase = true)
+			Timber.w("translate HTTP failed attempt=%d: %s", attempt + 1, text.take(300))
+			if (!retryable || attempt == 2) return@repeat
+			delay(2_000L * (attempt + 1))
+		}
 		if (!ok) {
-			Timber.w("translate HTTP failed: %s", text.take(300))
 			return TranslateResult(ok = false, error = text.ifBlank { "HTTP error" })
 		}
 		return runCatching { json.decodeFromString<TranslateResult>(text) }

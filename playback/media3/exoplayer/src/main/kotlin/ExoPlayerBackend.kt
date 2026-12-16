@@ -69,6 +69,10 @@ class ExoPlayerBackend(
 	}
 
 	private var currentStream: PlayableMediaStream? = null
+	private var requestedSubtitleLanguage: String? = null
+	private var requestedSubtitleLabel: String? = null
+	private var requestedSubtitleEnabled: Boolean = true
+	private var subtitleSelectionRequested: Boolean = false
 	private var subtitleView: SubtitleView? = null
 	private var subtitleOffset: Duration = Duration.ZERO
 	private var lastCues: List<androidx.media3.common.text.Cue> = emptyList()
@@ -201,6 +205,10 @@ class ExoPlayerBackend(
 		override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
 			val queueEntry = mediaItem?.localConfiguration?.tag as? QueueEntry
 			audioPipeline.normalizationGain = queueEntry?.normalizationGain
+		}
+
+		override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+			applyRequestedSubtitleSelection()
 		}
 
 		override fun onTimelineChanged(timeline: Timeline, reason: Int) {
@@ -403,6 +411,8 @@ class ExoPlayerBackend(
 	}
 
 	override fun setSubtitleEnabled(enabled: Boolean) {
+		requestedSubtitleEnabled = enabled
+		subtitleSelectionRequested = true
 		exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
 			.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !enabled)
 			.apply { if (!enabled) clearOverridesOfType(C.TRACK_TYPE_TEXT) }
@@ -410,15 +420,25 @@ class ExoPlayerBackend(
 	}
 
 	override fun selectSubtitleTrack(language: String?, label: String?, enabled: Boolean) {
-		if (!enabled) {
+		requestedSubtitleLanguage = language
+		requestedSubtitleLabel = label
+		requestedSubtitleEnabled = enabled
+		subtitleSelectionRequested = true
+		applyRequestedSubtitleSelection()
+	}
+
+	private fun applyRequestedSubtitleSelection() {
+		if (!subtitleSelectionRequested) return
+		if (!requestedSubtitleEnabled) {
 			setSubtitleEnabled(false)
 			return
 		}
-		if (!selectTrackOfType(C.TRACK_TYPE_TEXT, language, label)) {
+		if (!selectTrackOfType(C.TRACK_TYPE_TEXT, requestedSubtitleLanguage, requestedSubtitleLabel)) {
 			exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
 				.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
 				.apply {
-					if (!language.isNullOrBlank()) setPreferredTextLanguage(language)
+					val lang = requestedSubtitleLanguage
+					if (!lang.isNullOrBlank()) setPreferredTextLanguage(normalizeSubtitleLanguage(lang))
 				}
 				.build()
 		}
@@ -468,30 +488,52 @@ class ExoPlayerBackend(
 	}
 
 	private fun selectTrackOfType(trackType: Int, language: String?, label: String?): Boolean {
+		if (!label.isNullOrBlank() && selectTrackMatching(trackType) { _, fmtLabel ->
+				fmtLabel.equals(label, ignoreCase = true) ||
+					fmtLabel.contains(label, ignoreCase = true) ||
+					(fmtLabel.isNotBlank() && label.contains(fmtLabel, ignoreCase = true))
+			}
+		) return true
+		if (!language.isNullOrBlank() && selectTrackMatching(trackType) { lang, _ ->
+				subtitleLanguagesMatch(lang, language)
+			}
+		) return true
+		if (language.isNullOrBlank() && label.isNullOrBlank()) {
+			return selectTrackMatching(trackType) { _, _ -> true }
+		}
+		return false
+	}
+
+	private fun selectTrackMatching(trackType: Int, predicate: (lang: String, label: String) -> Boolean): Boolean {
 		val groups = exoPlayer.currentTracks.groups
 		for (group in groups) {
 			if (group.type != trackType || !group.isSupported) continue
 			for (i in 0 until group.length) {
 				if (!group.isTrackSupported(i)) continue
 				val format = group.getTrackFormat(i)
-				val lang = format.language.orEmpty()
-				val fmtLabel = format.label.orEmpty()
-				val langMatch = !language.isNullOrBlank() && lang.equals(language, ignoreCase = true)
-				val labelMatch = !label.isNullOrBlank() && (
-					fmtLabel.contains(label, ignoreCase = true) ||
-						lang.equals(label, ignoreCase = true) ||
-						(!language.isNullOrBlank() && fmtLabel.contains(language, ignoreCase = true))
-					)
-				val fallback = language.isNullOrBlank() && label.isNullOrBlank() && i == 0
-				if (langMatch || labelMatch || fallback) {
-					exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-						.setTrackTypeDisabled(trackType, false)
-						.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
-						.build()
-					return true
-				}
+				if (!predicate(format.language.orEmpty(), format.label.orEmpty())) continue
+				exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+					.setTrackTypeDisabled(trackType, false)
+					.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
+					.build()
+				return true
 			}
 		}
 		return false
+	}
+
+	private fun subtitleLanguagesMatch(trackLang: String?, wanted: String?): Boolean {
+		if (trackLang.isNullOrBlank() || wanted.isNullOrBlank()) return false
+		return normalizeSubtitleLanguage(trackLang) == normalizeSubtitleLanguage(wanted)
+	}
+
+	private fun normalizeSubtitleLanguage(lang: String): String {
+		val l = lang.trim().lowercase()
+		return when {
+			l == "es" || l == "spa" || l.startsWith("es") || l.startsWith("spa") -> "es"
+			l == "en" || l == "eng" || l.startsWith("en") || l.startsWith("eng") -> "en"
+			l.length >= 2 -> l.take(2)
+			else -> l
+		}
 	}
 }

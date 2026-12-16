@@ -71,6 +71,7 @@ fun VideoPlayerControls(
 	val entry by rememberQueueEntry(playbackManager)
 	val item = entry?.baseItem
 	val offsetController = koinInject<SubtitleOffsetController>()
+	val translateController = koinInject<TranslateController>()
 	val selectedSubIndex by offsetController.selectedIndex.collectAsState()
 
 	var showSubs by remember { mutableStateOf(false) }
@@ -175,6 +176,7 @@ fun VideoPlayerControls(
 					onDismiss = { showSubs = false },
 					onSelect = { option ->
 						val stream = item?.mediaStreams?.firstOrNull { it.index == option.id }
+						translateController.clear()
 						offsetController.selectStream(stream)
 						playbackManager.backend.selectSubtitleTrack(
 							language = option.language,
@@ -379,6 +381,7 @@ private fun SubtitleFetchButton(
 	onExpandedChange: (Boolean) -> Unit,
 	playbackManager: PlaybackManager,
 	controller: SubtitleFetchController = koinInject(),
+	translateController: TranslateController = koinInject(),
 ) {
 	val busy by controller.busy.collectAsState()
 	val status by controller.status.collectAsState()
@@ -393,6 +396,7 @@ private fun SubtitleFetchButton(
 	}
 	LaunchedEffect(attached) {
 		val stream = attached ?: return@LaunchedEffect
+		translateController.clear()
 		playbackManager.backend.selectSubtitleTrack(
 			language = stream.language,
 			label = stream.displayTitle ?: stream.title,

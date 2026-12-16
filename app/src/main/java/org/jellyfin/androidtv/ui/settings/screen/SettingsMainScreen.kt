@@ -76,6 +76,16 @@ fun SettingsMainScreen() {
 
 		item {
 			ListButton(
+				leadingContent = { Icon(painterResource(R.drawable.ic_download), contentDescription = null) },
+				headingContent = { Text(stringResource(R.string.pref_update_app)) },
+				captionContent = { Text(stringResource(R.string.pref_update_app_description)) },
+				onClick = { router.push(Routes.UPDATE) },
+				modifier = Modifier.focusKey(Routes.UPDATE),
+			)
+		}
+
+		item {
+			ListButton(
 				leadingContent = { Icon(painterResource(R.drawable.ic_jellyfin), contentDescription = null) },
 				headingContent = { Text(stringResource(R.string.pref_about_title)) },
 				onClick = { router.push(Routes.ABOUT) },

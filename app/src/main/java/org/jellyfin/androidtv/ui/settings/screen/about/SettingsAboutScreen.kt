@@ -48,6 +48,16 @@ fun SettingsAboutScreen(launchedFromLogin: Boolean = false) {
 		}
 
 		item {
+			ListButton(
+				leadingContent = { Icon(painterResource(R.drawable.ic_download), contentDescription = null) },
+				headingContent = { Text(stringResource(R.string.pref_update_app)) },
+				captionContent = { Text(stringResource(R.string.pref_update_app_description)) },
+				onClick = { router.push(Routes.UPDATE) },
+				modifier = Modifier.focusKey(Routes.UPDATE),
+			)
+		}
+
+		item {
 			val heading = stringResource(R.string.pref_device_model)
 			val caption = "${Build.MANUFACTURER} ${Build.MODEL}"
 			ListButton(

@@ -109,6 +109,7 @@ val appModule = module {
 
 	single { SocketHandler(get(), get(), get(), get(), get(), get(), get(), get(), ProcessLifecycleOwner.get().lifecycle) }
 	single { org.jellyfin.androidtv.integration.mediocracy.MediocracyApi(get(), get(), get()) }
+	single { org.jellyfin.androidtv.integration.mediocracy.AppUpdater(get(), get(), get()) }
 	single { org.jellyfin.androidtv.integration.mediocracy.SubtitleOffsetController(get()) }
 	single { org.jellyfin.androidtv.integration.mediocracy.TranslateController(get(), get(), get()) }
 	single { org.jellyfin.androidtv.integration.mediocracy.SubtitleFetchController(get(), get(), get(), get(), androidContext()) }
