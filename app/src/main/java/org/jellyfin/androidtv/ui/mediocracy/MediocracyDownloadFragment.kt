@@ -164,7 +164,22 @@ class MediocracyDownloadFragment : Fragment() {
 		LaunchedEffect(tab) {
 			if (tab == 3) {
 				while (true) {
-					jobs = api.torrentJobs()
+					val dl = api.torrentJobs()
+					val tc = api.transcodeJobs().map { j ->
+						TorrentJob(
+							id = j.id.ifBlank { j.status.id },
+							nodeId = j.nodeId,
+							relDir = j.status.outputRelPath,
+							title = "[Transcode ${j.status.preset}] ${j.status.title.ifBlank { j.status.outputRelPath }}",
+							createdAt = j.status.updatedAt,
+							agent = org.jellyfin.androidtv.integration.mediocracy.TorrentAgentStatus(
+								state = j.status.state.ifBlank { "queued" },
+								progressPct = j.status.progressPct,
+								error = j.status.error,
+							),
+						)
+					}
+					jobs = (dl + tc)
 						.sortedWith(
 							compareByDescending<TorrentJob> { it.createdAt.ifBlank { it.id } }
 								.thenByDescending { it.id },
@@ -604,7 +619,9 @@ class MediocracyDownloadFragment : Fragment() {
 										if (job.id.isBlank() || job.id in cancelingIds) return@JobCard
 										scope.launch {
 											cancelingIds = cancelingIds + job.id
-											val ok = runCatching { api.torrentCancel(job.id) }.getOrDefault(false)
+											val ok = runCatching {
+												if (job.id.startsWith("x")) api.transcodeCancel(job.id) else api.torrentCancel(job.id)
+											}.getOrDefault(false)
 											if (ok) {
 												jobs = api.torrentJobs()
 													.sortedWith(
@@ -808,7 +825,7 @@ private fun SeriesDetail(
 
 private fun jobIsActive(state: String): Boolean {
 	val s = state.lowercase()
-	return s == "queued" || s == "fetching_metadata" || s == "downloading"
+	return s == "queued" || s == "fetching_metadata" || s == "downloading" || s == "transcoding"
 }
 
 private fun formatJobBytes(n: Long): String {

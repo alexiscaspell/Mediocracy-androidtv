@@ -425,6 +425,51 @@ fun FullDetailsFragment.openMediocracyDownload() {
 	navigationRepository.navigate(Destinations.mediocracyDownload(name))
 }
 
+fun FullDetailsFragment.showTranscodeMenu() {
+	val item = mBaseItem ?: return
+	val ctx = context ?: return
+	val api by inject<org.jellyfin.androidtv.integration.mediocracy.MediocracyApi>()
+	val itemId = item.id.toString().replace("-", "")
+	val title = item.name ?: "Media"
+	Toast.makeText(ctx, "Probing media compatibility…", Toast.LENGTH_SHORT).show()
+	lifecycleScope.launch {
+		val resp = api.transcodeProbe(itemId)
+		val c = context ?: return@launch
+		if (resp == null) {
+			Toast.makeText(c, "Could not probe media file", Toast.LENGTH_LONG).show()
+			return@launch
+		}
+		val p = resp.probe
+		val presets = p.presets.ifEmpty {
+			listOf(
+				org.jellyfin.androidtv.integration.mediocracy.TranscodePreset("compat", "Compatible 1080p (H.264 / AAC MP4)", 1080, "1080p H264"),
+				org.jellyfin.androidtv.integration.mediocracy.TranscodePreset("720p", "720p (H.264 / AAC MP4)", 720, "720p H264"),
+				org.jellyfin.androidtv.integration.mediocracy.TranscodePreset("480p", "480p (H.264 / AAC MP4)", 480, "480p H264"),
+			)
+		}
+		val labels = presets.map {
+			it.label + if (it.id == p.recommendedPreset) " (Recommended)" else ""
+		}.toTypedArray()
+		val header = if (p.compatible) "Already compatible (${p.videoCodec.uppercase()} ${p.height}p)" else p.reason
+		android.app.AlertDialog.Builder(c)
+			.setTitle("Transcode version — $header")
+			.setItems(labels) { _, which ->
+				val chosen = presets[which]
+				lifecycleScope.launch {
+					val ok = api.transcodeStart(itemId, chosen.id, title)
+					val c2 = context ?: return@launch
+					Toast.makeText(
+						c2,
+						if (ok) "Transcode queued (${chosen.label}) — check Download → Jobs" else "Failed to start transcode",
+						Toast.LENGTH_LONG,
+					).show()
+				}
+			}
+			.setNegativeButton(android.R.string.cancel, null)
+			.show()
+	}
+}
+
 private fun BaseItemDto.subtitleStreams(): List<MediaStream> {
 	val fromItem = mediaStreams.orEmpty().filter { it.type == MediaStreamType.SUBTITLE }
 	if (fromItem.isNotEmpty()) return fromItem

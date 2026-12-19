@@ -83,6 +83,59 @@ data class TorrentAgentStatus(
 private data class JobList(val jobs: List<TorrentJob> = emptyList())
 
 @Serializable
+data class TranscodePreset(
+	val id: String = "",
+	val label: String = "",
+	@SerialName("max_height") val maxHeight: Int = 0,
+	val suffix: String = "",
+)
+
+@Serializable
+data class TranscodeProbe(
+	val container: String = "",
+	@SerialName("video_codec") val videoCodec: String = "",
+	@SerialName("bit_depth") val bitDepth: Int = 8,
+	val width: Int = 0,
+	val height: Int = 0,
+	@SerialName("audio_codec") val audioCodec: String = "",
+	val compatible: Boolean = false,
+	val reason: String = "",
+	@SerialName("recommended_preset") val recommendedPreset: String = "compat",
+	val presets: List<TranscodePreset> = emptyList(),
+)
+
+@Serializable
+data class TranscodeProbeResp(
+	@SerialName("item_id") val itemId: String = "",
+	@SerialName("node_id") val nodeId: String = "",
+	@SerialName("rel_path") val relPath: String = "",
+	val probe: TranscodeProbe = TranscodeProbe(),
+)
+
+@Serializable
+data class TranscodeJobStatus(
+	val id: String = "",
+	val state: String = "",
+	val title: String = "",
+	@SerialName("output_rel_path") val outputRelPath: String = "",
+	val preset: String = "",
+	@SerialName("progress_pct") val progressPct: Double = 0.0,
+	val speed: String = "",
+	val error: String = "",
+	@SerialName("updated_at") val updatedAt: String = "",
+)
+
+@Serializable
+data class TranscodeJob(
+	val id: String = "",
+	@SerialName("node_id") val nodeId: String = "",
+	val status: TranscodeJobStatus = TranscodeJobStatus(),
+)
+
+@Serializable
+private data class TranscodeJobList(val jobs: List<TranscodeJob> = emptyList())
+
+@Serializable
 data class TvShow(
 	val id: Int = 0,
 	val name: String = "",
@@ -313,6 +366,28 @@ class MediocracyApi(
 	suspend fun torrentCancel(jobId: String): Boolean {
 		if (jobId.isBlank()) return false
 		return sendJson("POST", "/mediocracy/torrent/jobs/${enc(jobId)}/cancel", "{}").first
+	}
+
+	suspend fun transcodeProbe(itemId: String): TranscodeProbeResp? = getJson(
+		"/mediocracy/transcode/probe?item_id=${enc(itemId)}",
+		{ json.decodeFromString<TranscodeProbeResp>(it) },
+		null,
+	)
+
+	suspend fun transcodeStart(itemId: String, preset: String, title: String): Boolean {
+		val payload = """{"item_id":${jsonStr(itemId)},"preset":${jsonStr(preset)},"title":${jsonStr(title)}}"""
+		return sendJson("POST", "/mediocracy/transcode/start", payload).first
+	}
+
+	suspend fun transcodeJobs(): List<TranscodeJob> = getJson(
+		"/mediocracy/transcode/jobs",
+		{ json.decodeFromString<TranscodeJobList>(it).jobs },
+		emptyList(),
+	)
+
+	suspend fun transcodeCancel(jobId: String): Boolean {
+		if (jobId.isBlank()) return false
+		return sendJson("POST", "/mediocracy/transcode/jobs/${enc(jobId)}/cancel", "{}").first
 	}
 
 	suspend fun listVendors() = getJson(

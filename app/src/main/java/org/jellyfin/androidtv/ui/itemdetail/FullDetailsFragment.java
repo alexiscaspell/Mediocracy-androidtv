@@ -805,6 +805,11 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
             TextUnderButton dlBtn = TextUnderButton.create(requireContext(), R.drawable.ic_download, buttonSize, 2, getString(R.string.lbl_download), v ->
                     FullDetailsFragmentHelperKt.openMediocracyDownload(FullDetailsFragment.this));
             mDetailsOverviewRow.addAction(dlBtn);
+            if (baseItem.getType() == BaseItemKind.MOVIE || baseItem.getType() == BaseItemKind.EPISODE) {
+                TextUnderButton tcBtn = TextUnderButton.create(requireContext(), R.drawable.ic_settings, buttonSize, 2, "Transcode", v ->
+                        FullDetailsFragmentHelperKt.showTranscodeMenu(FullDetailsFragment.this));
+                mDetailsOverviewRow.addAction(tcBtn);
+            }
 
             if (isSeries && !isStarted) {
                 FullDetailsFragmentHelperKt.getNextUpEpisode(this, nextUpEpisode -> {
