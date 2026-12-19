@@ -235,6 +235,7 @@ fun VideoPlayerControls(
 					onPlaybackInfoClick = onPlaybackInfoClick,
 					playbackManager = playbackManager,
 					offsetController = offsetController,
+					audioTrack = audioOptions.indexOfFirst { it.id == selectedAudioId }.coerceAtLeast(0),
 				)
 			}
 		}

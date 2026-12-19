@@ -27,7 +27,12 @@ private fun parseSrtTime(raw: String): Long {
 	return ((h * 3600 + m * 60) * 1000) + (sec * 1000).toLong()
 }
 
+/** Jellyfin offset convention: a cue shows at (cue time - offset), positive = earlier. */
 fun cueTextAt(cues: List<SrtCue>, positionMs: Long, offsetSeconds: Double): String {
-	val t = positionMs - (offsetSeconds * 1000).toLong()
-	return cues.lastOrNull { t in it.startMs until it.endMs }?.text.orEmpty()
+	val t = positionMs + (offsetSeconds * 1000).toLong()
+	return cues.filter { t in it.startMs until it.endMs }.joinToString("\n") { it.text }
 }
+
+private val cueTagRegex = Regex("""<[^>]+>|\{\\[^}]*\}""")
+
+fun stripCueTags(text: String): String = text.replace(cueTagRegex, "").trim()

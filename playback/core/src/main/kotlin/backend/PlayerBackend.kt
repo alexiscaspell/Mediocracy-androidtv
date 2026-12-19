@@ -42,7 +42,10 @@ interface PlayerBackend {
 
 	fun setTimedEvents(timedEvents: List<TimedEvent>)
 
-	/** Shift subtitle timing. Positive delays cues (they appear later). */
+	/**
+	 * Shift subtitle timing (Jellyfin convention): a cue shows at its time minus [offset],
+	 * so positive values show subtitles earlier and negative values later.
+	 */
 	fun setSubtitleOffset(offset: Duration) {}
 
 	/** Enable or disable text (subtitle) tracks. */

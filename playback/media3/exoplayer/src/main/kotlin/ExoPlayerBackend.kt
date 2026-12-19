@@ -390,9 +390,10 @@ class ExoPlayerBackend(
 		pendingSubtitleApply?.let { subtitleHandler.removeCallbacks(it) }
 		pendingSubtitleApply = null
 		val view = subtitleView ?: return
-		val delayMs = subtitleOffset.inWholeMilliseconds
+		// Jellyfin convention: cues show at (cue time - offset), so only negative offsets delay.
+		val delayMs = -subtitleOffset.inWholeMilliseconds
 		if (delayMs <= 0L) {
-			// Negative offsets cannot pull future cues from ExoPlayer's current CueGroup.
+			// Positive offsets cannot pull future cues from ExoPlayer's current CueGroup.
 			view.setCues(lastCues)
 			return
 		}

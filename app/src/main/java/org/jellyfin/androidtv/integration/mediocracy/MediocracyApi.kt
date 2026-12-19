@@ -249,6 +249,18 @@ data class UploadResult(
 	val error: String = "",
 )
 
+@Serializable
+data class AutosyncResult(
+	@SerialName("offset_seconds") val offsetSeconds: Double = 0.0,
+	val confidence: Double = 0.0,
+	val method: String = "",
+	val reliable: Boolean = false,
+	val saved: Boolean = false,
+	val reason: String = "",
+	val language: String = "",
+	val error: String = "",
+)
+
 class MediocracyApi(
 	private val api: ApiClient,
 	private val okHttpFactory: OkHttpFactory,
@@ -507,6 +519,38 @@ class MediocracyApi(
 		val encPath = enc(relPath)
 		return "$base/mediocracy/subtitles/file?rel_path=$encPath&api_key=${enc(token)}"
 	}
+
+	/**
+	 * Server-side Sub Autosync: samples audio around [positionSec], transcribes it and
+	 * aligns dialogue with the subtitle cues. [audioTrack] is the ordinal among the
+	 * file's audio tracks (0 = first). Saves the offset when reliable.
+	 */
+	suspend fun subtitleAutosync(
+		itemId: String,
+		mediaSourceId: String,
+		streamIndex: Int,
+		streamKey: String,
+		label: String,
+		positionSec: Double,
+		audioTrack: Int,
+	): AutosyncResult {
+		val payload = """{"item_id":${jsonStr(itemId)},"media_source_id":${jsonStr(mediaSourceId)},"stream_index":$streamIndex,""" +
+			""""stream_key":${jsonStr(streamKey)},"label":${jsonStr(label)},"position_sec":$positionSec,"audio_track":$audioTrack}"""
+		val (ok, text) = sendJson("POST", "/mediocracy/subtitle-autosync", payload, timeoutSeconds = 300)
+		if (!ok) return AutosyncResult(error = text.take(200))
+		return runCatching { json.decodeFromString<AutosyncResult>(text) }
+			.getOrElse {
+				Timber.w(it, "autosync decode failed: %s", text.take(300))
+				AutosyncResult(error = "bad response")
+			}
+	}
+
+	/** Subtitle stream as SRT (Jellyfin converts text formats); empty when unavailable. */
+	suspend fun subtitleSrt(itemId: String, mediaSourceId: String, streamIndex: Int): String = getJson(
+		"/Videos/${enc(itemId)}/${enc(mediaSourceId)}/Subtitles/$streamIndex/Stream.srt",
+		{ it },
+		"",
+	)
 
 	suspend fun subtitleDelete(itemId: String, userId: String, streamIndex: Int): Boolean {
 		val payload = """{"item_id":${jsonStr(itemId)},"user_id":${jsonStr(userId)},"stream_index":$streamIndex}"""

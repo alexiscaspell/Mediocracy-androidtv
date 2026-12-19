@@ -65,6 +65,7 @@ fun VideoPlayerScreen() {
 	val translateStatus by translate.status.collectAsState()
 	val translateBusy by translate.busy.collectAsState()
 	val offset by offsetController.seconds.collectAsState()
+	val shiftCues by offsetController.shiftCues.collectAsState()
 	val position by rememberPlayerPositionInfo(playbackManager, precision = 200.milliseconds)
 	val entry by rememberQueueEntry(playbackManager)
 	LaunchedEffect(entry?.baseItem?.id) {
@@ -93,14 +94,19 @@ fun VideoPlayerScreen() {
 			.aspectRatio(aspectRatio, videoSize.height < videoSize.width)
 			.fillMaxSize()
 			.align(Alignment.Center)
-		if (cues.isEmpty()) {
+		val overlayCues = when {
+			cues.isNotEmpty() -> cues
+			offset != 0.0 -> shiftCues
+			else -> emptyList()
+		}
+		if (overlayCues.isEmpty()) {
 			PlayerSubtitles(
 				playbackManager = playbackManager,
 				modifier = subtitlePlane,
 			)
 		} else {
 			TranslatedSubtitles(
-				text = cueTextAt(cues, position.active.inWholeMilliseconds, offset),
+				text = cueTextAt(overlayCues, position.active.inWholeMilliseconds, offset),
 				modifier = subtitlePlane,
 			)
 		}

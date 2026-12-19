@@ -46,9 +46,12 @@ fun PlayerSettingsSheet(
 	onPlaybackInfoClick: () -> Unit,
 	playbackManager: PlaybackManager = koinInject(),
 	offsetController: SubtitleOffsetController = koinInject(),
+	audioTrack: Int = 0,
 ) {
 	val speed by playbackManager.state.speed.collectAsState()
 	val seconds by offsetController.seconds.collectAsState()
+	val autosyncBusy by offsetController.autosyncBusy.collectAsState()
+	val autosyncStatus by offsetController.autosyncStatus.collectAsState()
 	Popover(
 		expanded = expanded,
 		onDismissRequest = onDismiss,
@@ -62,6 +65,12 @@ fun PlayerSettingsSheet(
 			speed = speed,
 			onNudge = offsetController::nudge,
 			onResetOffset = { offsetController.setSeconds(0.0) },
+			autosyncBusy = autosyncBusy,
+			autosyncStatus = autosyncStatus,
+			onAutosync = {
+				val positionSec = playbackManager.state.positionInfo.active.inWholeMilliseconds / 1000.0
+				offsetController.autosync(positionSec, audioTrack)
+			},
 			onSpeed = { playbackManager.state.setSpeed(it) },
 			onPlaybackInfoClick = {
 				onPlaybackInfoClick()
@@ -77,6 +86,9 @@ private fun SettingsSheetBody(
 	speed: Float,
 	onNudge: (Double) -> Unit,
 	onResetOffset: () -> Unit,
+	autosyncBusy: Boolean,
+	autosyncStatus: String?,
+	onAutosync: () -> Unit,
 	onSpeed: (Float) -> Unit,
 	onPlaybackInfoClick: () -> Unit,
 ) {
@@ -120,6 +132,18 @@ private fun SettingsSheetBody(
 			SheetChip("+1") { onNudge(1.0) }
 			SheetChip("+10") { onNudge(10.0) }
 			SheetChip("0", onClick = onResetOffset)
+		}
+		SheetRow(
+			label = if (autosyncBusy) "Sub Autosync — syncing…" else "Sub Autosync",
+			icon = ImageVector.vectorResource(R.drawable.ic_subtitles),
+			onClick = { if (!autosyncBusy) onAutosync() },
+		)
+		if (!autosyncStatus.isNullOrBlank()) {
+			Text(
+				text = autosyncStatus,
+				modifier = Modifier.padding(horizontal = 4.dp),
+				style = LocalTextStyle.current.copy(color = MediocracyPlayerTheme.TextMuted, fontSize = 12.sp),
+			)
 		}
 		Text(
 			text = "Playback speed",
