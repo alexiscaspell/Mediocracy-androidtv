@@ -42,6 +42,7 @@ fun torrentMatchesShow(title: String, showName: String, season: Int?, episode: I
 fun scoreEpisodeTorrent(hit: TorrentHit, showName: String, season: Int, episode: Int, year: String, episodeName: String): Int {
 	if (!torrentMatchesShow(hit.title, showName, season, episode, year)) return -1
 	var score = hit.seeders * 10
+	if (hit.liveSeeders) score += 100_000
 	if (year.isNotBlank() && hit.title.contains(year)) score += 500
 	val core = stripReleasePrefix(hit.title)
 	val namePat = showNamePattern(showName)
@@ -67,7 +68,7 @@ fun pickBestEpisode(results: List<TorrentHit>, showName: String, season: Int, ep
 fun pickSeasonPack(results: List<TorrentHit>, showName: String, season: Int, year: String): TorrentHit? =
 	results
 		.filter { torrentMatchesShow(it.title, showName, season, null, year) }
-		.maxByOrNull { it.seeders }
+		.maxWithOrNull(compareBy<TorrentHit> { it.liveSeeders }.thenBy { it.seeders })
 
 fun inferShowAndSeason(fileName: String): Pair<String, String>? {
 	val base = fileName.substringAfterLast('/').substringBeforeLast('.')

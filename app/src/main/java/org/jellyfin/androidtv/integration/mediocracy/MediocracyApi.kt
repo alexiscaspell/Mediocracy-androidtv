@@ -39,6 +39,8 @@ data class TorrentHit(
 	val leechers: Int = 0,
 	val indexer: String = "",
 	@SerialName("vendor_id") val vendorId: String = "",
+	@SerialName("info_hash") val infoHash: String = "",
+	@SerialName("live_seeders") val liveSeeders: Boolean = false,
 )
 
 @Serializable

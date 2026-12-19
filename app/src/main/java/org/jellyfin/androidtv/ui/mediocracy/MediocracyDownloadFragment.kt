@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.DpOffset
@@ -83,6 +84,7 @@ import org.jellyfin.androidtv.integration.mediocracy.TvShow
 import org.jellyfin.androidtv.integration.mediocracy.filterTorrentHits
 import org.jellyfin.androidtv.integration.mediocracy.pickBestEpisode
 import org.jellyfin.androidtv.integration.mediocracy.pickSeasonPack
+import org.jellyfin.androidtv.integration.mediocracy.torrentMatchesShow
 import org.jellyfin.androidtv.integration.mediocracy.showYear
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.base.popover.Popover
@@ -139,6 +141,8 @@ class MediocracyDownloadFragment : Fragment() {
 		var season by remember { mutableIntStateOf(1) }
 		var episodes by remember { mutableStateOf(listOf<TvEpisode>()) }
 		var selectedEps by remember { mutableStateOf(setOf<Int>()) }
+		var pickerEp by remember { mutableStateOf<TvEpisode?>(null) }
+		var pickerHits by remember { mutableStateOf(listOf<TorrentHit>()) }
 		var jobs by remember { mutableStateOf(listOf<TorrentJob>()) }
 		var cancelingIds by remember { mutableStateOf(setOf<String>()) }
 		var vendors by remember { mutableStateOf(listOf<TorrentVendor>()) }
@@ -357,7 +361,9 @@ class MediocracyDownloadFragment : Fragment() {
 					}
 					if (tab == 0) SelectChip("Subs", filters.subtitles, listOf("any", "with", "none")) { filters = filters.copy(subtitles = it) }
 					if (tab != 2) {
-						val src = listOf("all") + vendors.filter { it.kind == "apibay" || it.kind == "torznab" }.map { it.id }
+						val src = listOf("all") + vendors.filter {
+							it.kind == "apibay" || it.kind == "torznab" || it.kind == "torrentio" || it.kind == "knaben" || it.kind == "yts"
+						}.map { it.id }
 						if (src.size > 1) SelectChip("Source", filters.source, src) { filters = filters.copy(source = it) }
 					}
 				}
@@ -415,9 +421,12 @@ class MediocracyDownloadFragment : Fragment() {
 					season = season,
 					episodes = episodes,
 					selected = selectedEps,
-					onBack = { show = null },
+					pickerEp = pickerEp,
+					pickerHits = pickerHits,
+					onBack = { pickerEp = null; show = null },
 					onSeason = { next ->
 						season = next
+						pickerEp = null
 						scope.launch { episodes = api.tvSeason(show!!.id, next); selectedEps = emptySet() }
 					},
 					onToggle = { n -> selectedEps = if (n in selectedEps) selectedEps - n else selectedEps + n },
@@ -435,6 +444,40 @@ class MediocracyDownloadFragment : Fragment() {
 								api.torrentAdd(pack.magnet, "$destLib/${s.name}/Season ${"%02d".format(season)}", pack.title)
 								status = "Queued pack"
 							}
+						}
+					},
+					onChooseTorrent = {
+						if (selectedEps.size != 1) {
+							status = "Select exactly one episode to choose its torrent"
+						} else {
+							val num = selectedEps.first()
+							val ep = episodes.firstOrNull { it.number == num }
+							if (ep != null) {
+								scope.launch {
+									val s = show!!
+									val year = showYear(s.premiered, s.yearSpan)
+									val code = "S${"%02d".format(season)}E${"%02d".format(num)}"
+									status = "Searching torrents for $code…"
+									val raw = api.torrentSearch("${s.name} $code", "tv", vendorParam)
+									val matched = filterTorrentHits(raw, filters)
+										.filter { torrentMatchesShow(it.title, s.name, season, num, year) }
+										.sortedWith(compareByDescending<TorrentHit> { it.liveSeeders }.thenByDescending { it.seeders })
+									pickerEp = ep
+									pickerHits = matched
+									status = if (matched.isEmpty()) "No torrents found for $code" else "${matched.size} torrents for $code — select one"
+								}
+							}
+						}
+					},
+					onClosePicker = { pickerEp = null; pickerHits = emptyList(); status = "" },
+					onPickTorrent = { hit ->
+						scope.launch {
+							val s = show!!
+							api.torrentAdd(hit.magnet, "$destLib/${s.name}/Season ${"%02d".format(season)}", hit.title)
+							pickerEp = null
+							pickerHits = emptyList()
+							status = "Queued ${hit.title}"
+							tab = 3
 						}
 					},
 					onDownloadSelected = {
@@ -599,12 +642,17 @@ private fun SeriesDetail(
 	season: Int,
 	episodes: List<TvEpisode>,
 	selected: Set<Int>,
+	pickerEp: TvEpisode?,
+	pickerHits: List<TorrentHit>,
 	onBack: () -> Unit,
 	onSeason: (Int) -> Unit,
 	onToggle: (Int) -> Unit,
 	onSelectAll: () -> Unit,
 	onClear: () -> Unit,
 	onPack: () -> Unit,
+	onChooseTorrent: () -> Unit,
+	onClosePicker: () -> Unit,
+	onPickTorrent: (TorrentHit) -> Unit,
 	onDownloadSelected: () -> Unit,
 ) {
 	val nums = show.seasons.map { it.number }.filter { it > 0 }.ifEmpty { listOf(season) }
@@ -649,8 +697,51 @@ private fun SeriesDetail(
 				Chip("Select season", primary = true, onClick = onSelectAll)
 				Chip("Clear", onClick = onClear)
 				Chip("Find season pack", onClick = onPack)
+				Chip("Choose torrent", onClick = onChooseTorrent)
 				Chip("Download selected (${selected.size})", primary = true, onClick = onDownloadSelected)
 			}
+			if (pickerEp != null) {
+				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+					Chip("← Episodes", onClick = onClosePicker)
+					Text("Torrents for S${"%02d".format(season)}E${"%02d".format(pickerEp.number)}", color = Muted, fontSize = 14.sp)
+				}
+				if (pickerHits.isEmpty()) {
+					Text("No torrents found for this episode", color = Muted, modifier = Modifier.padding(8.dp))
+				} else {
+					LazyColumn(Modifier.weight(1f)) {
+						items(pickerHits) { hit ->
+							val hitInteraction = remember { MutableInteractionSource() }
+							val hitFocused by hitInteraction.collectIsFocusedAsState()
+							Row(
+								Modifier.fillMaxWidth().padding(vertical = 4.dp)
+									.scale(if (hitFocused) 1.02f else 1f)
+									.background(if (hitFocused) Color(0xFF3B2A5C) else Color(0xFF121218), RoundedCornerShape(8.dp))
+									.border(if (hitFocused) 3.dp else 1.dp, if (hitFocused) FocusRing else IdleBorder, RoundedCornerShape(8.dp))
+									.clickable(interactionSource = hitInteraction, indication = null) { onPickTorrent(hit) }
+									.focusable(interactionSource = hitInteraction)
+									.padding(10.dp),
+								verticalAlignment = Alignment.CenterVertically,
+							) {
+								Column(Modifier.weight(1f)) {
+									Text(hit.title.ifBlank { "Untitled" }, color = Color.White, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+									Text(
+										"${formatSize(hit.sizeBytes)} · ${hit.indexer.ifBlank { hit.vendorId }} · ${hit.seeders} seeders",
+										color = Muted,
+										fontSize = 12.sp,
+									)
+								}
+								Spacer(Modifier.width(8.dp))
+								Text(
+									if (hit.liveSeeders) "LIVE" else "UNVERIFIED",
+									color = if (hit.liveSeeders) Color(0xFF46D369) else Muted,
+									fontSize = 11.sp,
+									fontWeight = FontWeight.Bold,
+								)
+							}
+						}
+					}
+				}
+			} else {
 			LazyColumn(Modifier.weight(1f)) {
 				items(episodes, key = { it.id }) { ep ->
 					val on = ep.number in selected
@@ -709,6 +800,7 @@ private fun SeriesDetail(
 						}
 					}
 				}
+			}
 			}
 		}
 	}
