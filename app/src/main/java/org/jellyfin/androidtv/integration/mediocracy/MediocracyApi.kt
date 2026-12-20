@@ -563,9 +563,10 @@ class MediocracyApi(
 		streamIndex: Int,
 		target: String,
 		source: String = "auto",
+		streamKey: String = "",
 	): TranslateResult {
 		val payload =
-			"""{"item_id":${jsonStr(itemId)},"media_source_id":${jsonStr(mediaSourceId)},"stream_index":$streamIndex,"source":${jsonStr(source.ifBlank { "auto" })},"target":${jsonStr(target)}}"""
+			"""{"item_id":${jsonStr(itemId)},"media_source_id":${jsonStr(mediaSourceId)},"stream_index":$streamIndex,"stream_key":${jsonStr(streamKey)},"source":${jsonStr(source.ifBlank { "auto" })},"target":${jsonStr(target)}}"""
 		var ok = false
 		var text = ""
 		repeat(3) { attempt ->

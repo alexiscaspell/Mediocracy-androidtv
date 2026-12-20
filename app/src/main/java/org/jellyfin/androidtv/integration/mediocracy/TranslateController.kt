@@ -49,11 +49,16 @@ class TranslateController(
 					return@launch
 				}
 				val selected = offsetController.selectedIndex.value
+				val stale = subtitleStreams(item).firstOrNull { it.index == selected }
 				val stream = when {
 					selected >= 0 -> streams.firstOrNull { it.index == selected }
 					else -> null
+				} ?: stale?.let { old ->
+					val key = mediaStreamKey(old)
+					streams.firstOrNull { mediaStreamKey(it) == key }
+						?: streams.firstOrNull { it.language.equals(old.language, ignoreCase = true) }
 				} ?: pickSubtitleStream(streams) ?: streams.first()
-				if (selected < 0) {
+				if (selected < 0 || stream.index != selected) {
 					// Keep offset/controller in sync so a later translate uses the same track.
 					offsetController.selectStream(stream)
 				}
@@ -73,6 +78,7 @@ class TranslateController(
 					itemId = full.id.toString(),
 					mediaSourceId = mediaSourceId,
 					streamIndex = stream.index,
+					streamKey = mediaStreamKey(stream),
 					source = sourceLang,
 					target = target,
 				)
@@ -110,7 +116,8 @@ class TranslateController(
 	}
 
 	private suspend fun resolveItem(item: BaseItemDto): BaseItemDto {
-		if (subtitleStreams(item).isNotEmpty()) return item
+		// Always refresh: a sidecar added during playback can renumber streams, so the
+		// index the player still holds may now point at audio.
 		return withContext(Dispatchers.IO) {
 			runCatching { jellyfin.userLibraryApi.getItem(itemId = item.id).content }
 				.getOrDefault(item)
